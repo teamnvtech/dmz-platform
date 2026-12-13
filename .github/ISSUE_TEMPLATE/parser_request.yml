@@ -1,0 +1,13 @@
+name: Firewall vendor or scanner support
+description: Request a new firewall parser, vendor version or scanner import format
+labels: [enhancement, parser]
+body:
+  - type: input
+    id: vendor
+    attributes: { label: Vendor / product and version }
+    validations: { required: true }
+  - type: textarea
+    id: sample
+    attributes:
+      label: Sanitized sample
+      description: A small, sanitized config or report excerpt. Replace real addresses with documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24).

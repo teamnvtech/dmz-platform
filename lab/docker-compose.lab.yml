@@ -1,0 +1,51 @@
+# Reproducible DMZ demo lab. Use together with the main compose file:
+#   docker compose -f docker-compose.yml -f lab/docker-compose.lab.yml up -d --build
+#   python3 lab/seed.py --email admin@example.com --password '<bootstrap password>'
+#
+# It creates three isolated Docker networks that mirror samples/firewalls/zones.json
+# and places deliberately simple targets in them. The scanner worker joins the
+# DMZ networks so authorized discovery scans have something real to find.
+# Docker networks do not enforce the sample firewall policy: segmentation
+# results come from the imported firewall configurations, not from these bridges.
+services:
+  lab-web:
+    image: nginxinc/nginx-unprivileged:1.29-alpine
+    networks:
+      lab_ext_dmz: { ipv4_address: 172.20.10.10 }
+      lab_app_dmz: { ipv4_address: 172.20.20.100 }
+    restart: unless-stopped
+
+  lab-mail:
+    image: python:3.13-alpine
+    command: ["python", "-m", "http.server", "8443"]
+    networks:
+      lab_ext_dmz: { ipv4_address: 172.20.10.20 }
+    restart: unless-stopped
+
+  lab-app:
+    image: python:3.13-alpine
+    command: ["python", "-m", "http.server", "8080"]
+    networks:
+      lab_app_dmz: { ipv4_address: 172.20.20.10 }
+      lab_db: { ipv4_address: 10.20.0.100 }
+    restart: unless-stopped
+
+  lab-db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: lab-only-not-a-secret
+    networks:
+      lab_db: { ipv4_address: 10.20.0.5 }
+    restart: unless-stopped
+
+  scanner-worker:
+    networks: [default, lab_ext_dmz, lab_app_dmz]
+
+networks:
+  lab_ext_dmz:
+    ipam: { config: [{ subnet: 172.20.10.0/24 }] }
+  lab_app_dmz:
+    ipam: { config: [{ subnet: 172.20.20.0/24 }] }
+  lab_db:
+    internal: true
+    ipam: { config: [{ subnet: 10.20.0.0/24 }] }

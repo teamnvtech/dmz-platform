@@ -1,0 +1,88 @@
+<?xml version="1.0"?>
+<!-- Sample PAN-OS running configuration (synthetic) -->
+<config version="11.1.0">
+  <devices>
+    <entry name="localhost.localdomain">
+      <deviceconfig><system><hostname>dmz-pa01</hostname></system></deviceconfig>
+      <network>
+        <interface>
+          <ethernet>
+            <entry name="ethernet1/1"><layer3><ip><entry name="203.0.113.4/24"/></ip><interface-management-profile>allow-mgmt</interface-management-profile></layer3></entry>
+            <entry name="ethernet1/2"><layer3><ip><entry name="172.20.10.1/24"/></ip></layer3></entry>
+            <entry name="ethernet1/3"><layer3><ip><entry name="10.10.0.1/16"/></ip></layer3></entry>
+          </ethernet>
+        </interface>
+        <profiles>
+          <interface-management-profile>
+            <entry name="allow-mgmt"><https>yes</https><ssh>yes</ssh><telnet>yes</telnet></entry>
+          </interface-management-profile>
+        </profiles>
+      </network>
+      <vsys>
+        <entry name="vsys1">
+          <zone>
+            <entry name="untrust"><network><layer3><member>ethernet1/1</member></layer3></network></entry>
+            <entry name="dmz"><network><layer3><member>ethernet1/2</member></layer3></network></entry>
+            <entry name="trust"><network><layer3><member>ethernet1/3</member></layer3></network></entry>
+          </zone>
+          <address>
+            <entry name="web01"><ip-netmask>172.20.10.10/32</ip-netmask></entry>
+            <entry name="web01-public"><ip-netmask>203.0.113.10/32</ip-netmask></entry>
+            <entry name="corp-net"><ip-netmask>10.10.0.0/16</ip-netmask></entry>
+            <entry name="db-net"><ip-netmask>10.20.0.0/24</ip-netmask></entry>
+            <entry name="partner-portal"><fqdn>portal.partner.example</fqdn></entry>
+          </address>
+          <address-group>
+            <entry name="internal-nets"><static><member>corp-net</member><member>db-net</member></static></entry>
+          </address-group>
+          <service>
+            <entry name="tcp-8443"><protocol><tcp><port>8443</port></tcp></protocol></entry>
+          </service>
+          <rulebase>
+            <security>
+              <rules>
+                <entry name="allow-web-inbound">
+                  <from><member>untrust</member></from><to><member>dmz</member></to>
+                  <source><member>any</member></source><destination><member>web01-public</member></destination>
+                  <application><member>ssl</member><member>web-browsing</member></application>
+                  <service><member>application-default</member></service>
+                  <action>allow</action><log-end>yes</log-end>
+                  <description>Public website CHG-4001</description>
+                </entry>
+                <entry name="dmz-to-internal-any">
+                  <from><member>dmz</member></from><to><member>trust</member></to>
+                  <source><member>any</member></source><destination><member>internal-nets</member></destination>
+                  <application><member>any</member></application><service><member>any</member></service>
+                  <action>allow</action><log-end>no</log-end>
+                </entry>
+                <entry name="partner-access">
+                  <from><member>untrust</member></from><to><member>dmz</member></to>
+                  <source><member>partner-portal</member></source><destination><member>web01</member></destination>
+                  <application><member>any</member></application><service><member>tcp-8443</member></service>
+                  <action>allow</action>
+                  <description>Partner API</description>
+                </entry>
+                <entry name="deny-all">
+                  <from><member>any</member></from><to><member>any</member></to>
+                  <source><member>any</member></source><destination><member>any</member></destination>
+                  <application><member>any</member></application><service><member>any</member></service>
+                  <action>deny</action><description>cleanup</description>
+                </entry>
+              </rules>
+            </security>
+            <nat>
+              <rules>
+                <entry name="web-dnat">
+                  <from><member>untrust</member></from><to><member>untrust</member></to>
+                  <source><member>any</member></source><destination><member>web01-public</member></destination>
+                  <service><member>service-https</member></service>
+                  <destination-translation><translated-address>web01</translated-address></destination-translation>
+                </entry>
+              </rules>
+            </nat>
+          </rulebase>
+        </entry>
+      </vsys>
+    </entry>
+  </devices>
+</config>

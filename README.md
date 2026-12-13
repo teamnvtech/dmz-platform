@@ -1,0 +1,139 @@
+# DMZ Security Posture & Exposure Intelligence Platform
+
+**Community Edition · Apache-2.0**
+
+An open-source platform that answers one question security teams struggle with:
+**"If an attacker gets a foothold in our DMZ, what can they actually reach?"**
+
+Vulnerability scanners list CVEs. Firewall auditors list risky rules. Network diagrams
+show intended zones. This platform correlates all three, so a medium-severity bug on an
+internet-facing web server that the firewall lets reach your database is ranked above a
+critical bug on an isolated host, and you can see *why*.
+
+![Risk intelligence: an attack path from the Internet through the DMZ](docs/images/risk.png)
+
+## What it does
+
+| Area | Capability |
+| --- | --- |
+| **Firewall analysis** | Parses Cisco ASA, FortiGate, Palo Alto PAN-OS, Check Point (Management API export), pfSense/OPNsense, iptables and nftables into one normalized model. Rule-order-aware checks for any/any rules, shadowed and redundant rules, Internet-to-internal access, exposed management, risky services, missing logging, overly broad NAT, configuration drift between versions and more (FW-001…FW-017). |
+| **Segmentation** | Models zones (Internet, external/application DMZ, corporate LAN, database, management…) and compares intended policy with *configured* (firewall), *observed* (scans) and *documented* connectivity. Flags DMZ-to-internal paths, missing zone isolation and policy violations (SEG-001…SEG-007). |
+| **Exposure correlation** | Builds a reachability graph from firewall flows, NAT and observed services, then finds attack paths from the Internet through DMZ assets to sensitive zones. A hop only counts as exploitable when a vulnerability exists on a port the path actually reaches. |
+| **Explainable risk** | Every finding gets a 0–100 contextual score with the factors that produced it (CVSS, KEV, EPSS, exposure, reachability, asset criticality, compensating controls). Scores prioritize; they are not probabilities. |
+| **Discovery and imports** | Scope-enforced Nmap discovery (TCP connect, rate limited, no intrusive scripts) and imports from Nmap XML, Nuclei JSONL, Trivy JSON, Greenbone/OpenVAS XML and OWASP ZAP JSON. |
+| **Vulnerability intelligence** | NVD, CISA KEV and FIRST EPSS enrichment, online or by file upload for air-gapped sites. |
+| **Compliance evidence** | Maps findings to NIST CSF 2.0, NIST SP 800-53r5, NIST SP 800-41r1, CIS Controls v8 and OWASP Top 10 as evidence for an assessor (not a pass/fail verdict). |
+| **Reports** | Executive, vulnerability, firewall, segmentation, inventory, exposure, compliance and remediation reports as PDF, HTML, CSV or JSON. |
+| **Platform** | Multi-tenant organizations and environments, RBAC (6 roles), OIDC SSO, account lockout, refresh-token rotation, encryption at rest for configs/evidence/secrets, append-only audit log, finding lifecycle and remediation tracking, REST API with OpenAPI docs. |
+
+## Quick start (5 minutes)
+
+Requirements: Docker with Compose v2.
+
+```bash
+git clone https://github.com/teamnvtech/dmz-platform.git && cd dmz-platform
+cp .env.example .env
+# Fill in every CHANGE-ME value. Generate the encryption key with:
+docker compose run --rm --no-deps backend dmzctl gen-key
+docker compose up -d --build
+```
+
+Open <http://localhost:8080> and sign in with `DMZ_BOOTSTRAP_ADMIN_EMAIL` / `DMZ_BOOTSTRAP_ADMIN_PASSWORD`.
+
+### Try it with the demo lab
+
+The lab adds isolated Docker networks that mirror a classic three-tier DMZ, then seeds
+sample firewall configurations from seven vendors and five scanner reports:
+
+```bash
+docker compose -f docker-compose.yml -f lab/docker-compose.lab.yml up -d --build
+python3 lab/seed.py --email admin@example.com --password '<your bootstrap password>'
+```
+
+Choose the **DMZ Lab** environment. Under **Risk Intelligence** you will see the path
+`Internet → dmz-web-01 → dmz-app-01 → int-db-01 → Corporate LAN`, with the firewall rule
+and vulnerability behind every hop. Add `--scan` to the seed command to run a real,
+scope-restricted Nmap discovery of the lab networks.
+
+### CLI only: audit a firewall config in CI
+
+```bash
+pip install ./backend
+dmzctl analyze samples/firewalls/fortigate.conf --zones samples/firewalls/zones.json --fail-on high
+dmzctl analyze edge-asa.cfg --format json > findings.json
+```
+
+`dmzctl analyze` needs no database. It exits non-zero when findings at or above `--fail-on` exist,
+so it can gate firewall change requests in a pipeline.
+
+## Safety model
+
+This is a security tool that can send network traffic, so the defaults are conservative:
+
+- **No scan without an approved scope.** Targets must fall inside an approved, unexpired scope
+  (CIDRs, hostnames, exclusions). Hostnames are resolved and *every* resolved address must be in
+  scope. Public IPs need explicit opt-in. Results outside scope are discarded.
+- **Non-destructive by default.** Nmap runs TCP connect scans without NSE scripts and with a rate
+  cap. Nuclei runs exclude `dos`, `intrusive`, `fuzz` and `bruteforce` templates.
+  Connectivity validation is a single TCP connect.
+- **Scanning is isolated** in a separate worker (`scanner-worker`) that you place where it may
+  reach approved targets. The API and web UI never touch target networks.
+- **Untrusted input is treated as hostile.** Uploaded configs and reports are size-limited,
+  XML is parsed with `defusedxml`, CSV exports are guarded against formula injection.
+- **Secrets stay encrypted.** Firewall configurations, evidence attachments and integration
+  credentials are encrypted at rest (Fernet); tokens and secrets are redacted from logs.
+
+Only scan networks you own or are authorized in writing to test. See
+[docs/threat-model.md](docs/threat-model.md).
+
+## Architecture
+
+```
+            ┌────────── nginx (edge, :8080) ──────────┐
+            │                                         │
+      React UI (static)                     FastAPI REST API ── PostgreSQL
+                                                  │
+                                       Redis ─────┼───── Celery worker (analysis, intel, reports)
+                                                  └───── Celery scanner-worker (Nmap / Nuclei, scope enforced)
+```
+
+A modular monolith: parsers, engines and plugins are plain Python packages with typed
+interfaces, so they can be tested and reused without the web stack. Details in
+[docs/architecture.md](docs/architecture.md).
+
+## Documentation
+
+- [Installation and production hardening](docs/installation.md)
+- [Architecture](docs/architecture.md) and [data model](docs/data-model.md)
+- [Risk model and scoring](docs/risk-model.md)
+- [Writing parser and scanner plugins](docs/plugins.md)
+- [REST API](docs/api.md) (interactive docs at `/api/docs`)
+- [Threat model](docs/threat-model.md) and [RBAC](docs/security/rbac.md)
+- [Architecture decision records](docs/adr/)
+- [Project status](PROJECT_STATUS.md) and [roadmap](ROADMAP.md)
+
+## Development
+
+```bash
+# Backend (needs PostgreSQL; tests create and drop a dmz_test database)
+cd backend && pip install -e ".[dev]"
+ruff check app tests && pytest -q
+
+# Frontend
+cd frontend && npm ci && npm run dev   # proxies /api to localhost:8000
+npm run typecheck && npm test && npm run build
+```
+
+Contributions are welcome. Firewall parsers for more vendors and versions, sanitized sample
+configs, and scanner importers are the most valuable places to start. See
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Editions
+
+This repository is the complete **Community Edition** under Apache-2.0, including attack-path
+correlation and explainable risk scoring. NV Tech may offer commercial support and additional
+enterprise features separately; nothing in this repository depends on them.
+
+## License
+
+[Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for third-party attributions.

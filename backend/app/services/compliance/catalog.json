@@ -1,0 +1,80 @@
+{
+  "frameworks": [
+    {"key": "nist-csf-2.0", "name": "NIST Cybersecurity Framework", "version": "2.0", "controls": [
+      {"id": "ID.AM-01", "title": "Inventories of hardware managed by the organization are maintained"},
+      {"id": "ID.RA-01", "title": "Vulnerabilities in assets are identified, validated, and recorded"},
+      {"id": "PR.AA-05", "title": "Access permissions, entitlements, and authorizations are defined in a policy, managed, enforced, and reviewed, and incorporate the principles of least privilege and separation of duties"},
+      {"id": "PR.PS-01", "title": "Configuration management practices are established and applied"},
+      {"id": "PR.PS-04", "title": "Log records are generated and made available for continuous monitoring"},
+      {"id": "PR.IR-01", "title": "Networks and environments are protected from unauthorized logical access and usage"},
+      {"id": "ID.RA-08", "title": "Processes for receiving, analyzing, and responding to vulnerability disclosures are established"}
+    ]},
+    {"key": "cis-v8", "name": "CIS Critical Security Controls", "version": "8", "controls": [
+      {"id": "1.1", "title": "Establish and Maintain Detailed Enterprise Asset Inventory"},
+      {"id": "4.2", "title": "Establish and Maintain a Secure Configuration Process for Network Infrastructure"},
+      {"id": "4.4", "title": "Implement and Manage a Firewall on Servers"},
+      {"id": "4.6", "title": "Securely Manage Enterprise Assets and Software"},
+      {"id": "7.1", "title": "Establish and Maintain a Vulnerability Management Process"},
+      {"id": "7.7", "title": "Remediate Detected Vulnerabilities"},
+      {"id": "8.2", "title": "Collect Audit Logs"},
+      {"id": "12.2", "title": "Establish and Maintain a Secure Network Architecture"},
+      {"id": "13.4", "title": "Perform Traffic Filtering Between Network Segments"},
+      {"id": "3.10", "title": "Encrypt Sensitive Data in Transit"}
+    ]},
+    {"key": "nist-800-53r5", "name": "NIST SP 800-53", "version": "Rev. 5", "controls": [
+      {"id": "AC-6", "title": "Least Privilege"},
+      {"id": "AC-17", "title": "Remote Access"},
+      {"id": "AU-2", "title": "Event Logging"},
+      {"id": "CM-7", "title": "Least Functionality"},
+      {"id": "CM-8", "title": "System Component Inventory"},
+      {"id": "RA-5", "title": "Vulnerability Monitoring and Scanning"},
+      {"id": "SC-7", "title": "Boundary Protection"},
+      {"id": "SC-7(5)", "title": "Boundary Protection | Deny by Default — Allow by Exception"},
+      {"id": "SC-8", "title": "Transmission Confidentiality and Integrity"},
+      {"id": "SI-2", "title": "Flaw Remediation"}
+    ]},
+    {"key": "nist-800-41r1", "name": "NIST SP 800-41 Guidelines on Firewalls and Firewall Policy", "version": "Rev. 1", "controls": [
+      {"id": "4", "title": "Firewall Policy (policies based on IP addresses, protocols and applications; default deny)"},
+      {"id": "5.3", "title": "Configuring (rule set and logging configuration)"},
+      {"id": "5.5", "title": "Managing (policy review, rule maintenance and management access)"}
+    ]},
+    {"key": "owasp-top10-2021", "name": "OWASP Top 10", "version": "2021", "controls": [
+      {"id": "A02", "title": "Cryptographic Failures"},
+      {"id": "A05", "title": "Security Misconfiguration"},
+      {"id": "A06", "title": "Vulnerable and Outdated Components"},
+      {"id": "A09", "title": "Security Logging and Monitoring Failures"}
+    ]},
+    {"key": "cis-benchmarks", "name": "CIS Benchmarks", "version": "product-specific", "controls": []}
+  ],
+  "mappings": {
+    "vulnerability": [["nist-csf-2.0", "ID.RA-01"], ["cis-v8", "7.1"], ["cis-v8", "7.7"], ["nist-800-53r5", "RA-5"], ["nist-800-53r5", "SI-2"], ["owasp-top10-2021", "A06"]],
+    "web": [["owasp-top10-2021", "A05"], ["nist-800-53r5", "RA-5"], ["cis-v8", "7.1"]],
+    "FW-000": [["nist-800-41r1", "5.5"]],
+    "FW-001": [["nist-800-53r5", "SC-7"], ["cis-v8", "13.4"], ["nist-800-41r1", "4"], ["nist-csf-2.0", "PR.IR-01"]],
+    "FW-002": [["nist-800-53r5", "SC-7"], ["cis-v8", "13.4"], ["nist-800-41r1", "4"], ["nist-csf-2.0", "PR.IR-01"]],
+    "FW-003": [["nist-800-53r5", "CM-7"], ["cis-v8", "4.4"], ["nist-800-41r1", "4"]],
+    "FW-004": [["nist-800-53r5", "SC-7"], ["nist-800-53r5", "AC-6"], ["cis-v8", "13.4"]],
+    "FW-005": [["nist-800-53r5", "SC-7"], ["cis-v8", "12.2"], ["cis-v8", "13.4"], ["nist-csf-2.0", "PR.IR-01"]],
+    "FW-006": [["nist-800-53r5", "SC-7(5)"], ["cis-v8", "13.4"], ["nist-800-41r1", "4"]],
+    "FW-007": [["nist-800-53r5", "CM-7"], ["nist-800-53r5", "SC-7"], ["cis-v8", "4.4"], ["owasp-top10-2021", "A05"]],
+    "FW-008": [["nist-800-41r1", "5.5"], ["cis-v8", "4.2"]],
+    "FW-009": [["nist-800-41r1", "5.5"], ["cis-v8", "4.2"], ["nist-csf-2.0", "PR.PS-01"]],
+    "FW-010": [["nist-800-41r1", "5.5"], ["cis-v8", "4.2"]],
+    "FW-011": [["nist-800-53r5", "AC-17"], ["cis-v8", "4.6"], ["nist-800-41r1", "5.5"], ["nist-csf-2.0", "PR.AA-05"]],
+    "FW-012": [["nist-800-53r5", "AC-17"], ["nist-800-53r5", "AC-6"], ["nist-csf-2.0", "PR.AA-05"]],
+    "FW-013": [["nist-800-53r5", "SC-8"], ["cis-v8", "3.10"], ["owasp-top10-2021", "A02"]],
+    "FW-014": [["nist-800-53r5", "AU-2"], ["cis-v8", "8.2"], ["nist-csf-2.0", "PR.PS-04"], ["nist-800-41r1", "5.3"], ["owasp-top10-2021", "A09"]],
+    "FW-015": [["nist-800-41r1", "5.5"], ["nist-csf-2.0", "PR.PS-01"]],
+    "FW-016": [["nist-800-53r5", "SC-7"], ["cis-v8", "12.2"]],
+    "FW-017": [["nist-800-53r5", "SC-7(5)"], ["nist-800-41r1", "4"]],
+    "SEG-001": [["nist-800-53r5", "SC-7"], ["cis-v8", "12.2"], ["cis-v8", "13.4"], ["nist-csf-2.0", "PR.IR-01"]],
+    "SEG-002": [["nist-800-53r5", "AC-17"], ["cis-v8", "12.2"], ["nist-csf-2.0", "PR.IR-01"]],
+    "SEG-003": [["nist-800-53r5", "SC-7"], ["cis-v8", "12.2"]],
+    "SEG-004": [["nist-800-53r5", "SC-7"], ["cis-v8", "12.2"], ["nist-csf-2.0", "PR.IR-01"]],
+    "SEG-005": [["nist-800-53r5", "SC-7"], ["cis-v8", "13.4"]],
+    "SEG-006": [["nist-800-53r5", "CM-7"], ["cis-v8", "13.4"]],
+    "SEG-007": [["nist-800-53r5", "SC-7(5)"], ["cis-v8", "13.4"]],
+    "exposure_scenario": [["nist-csf-2.0", "ID.RA-01"], ["nist-800-53r5", "SC-7"], ["nist-800-53r5", "RA-5"]],
+    "drift": [["nist-csf-2.0", "PR.PS-01"], ["cis-v8", "4.2"]]
+  }
+}

@@ -1,0 +1,55 @@
+# Installation and hardening
+
+## Requirements
+
+- Docker Engine with Compose v2, 2 vCPU, 4 GB RAM, 10 GB disk for a small deployment.
+- The scanner image downloads Nmap from the Debian archive at build time.
+
+## Install
+
+```bash
+cp .env.example .env
+docker compose run --rm --no-deps backend dmzctl gen-key   # paste into DMZ_ENCRYPTION_KEY
+python3 -c "import secrets;print(secrets.token_urlsafe(48))" # paste into DMZ_SECRET_KEY
+docker compose up -d --build
+```
+
+The API applies database migrations on start. The first administrator is created from
+`DMZ_BOOTSTRAP_ADMIN_EMAIL`/`PASSWORD` only when the database has no users; change the password
+after first login and remove it from `.env`.
+
+Behind a TLS-intercepting proxy, pass its CA to builds without baking it into images:
+`docker build --secret id=ca,src=/path/to/ca.pem ...`.
+
+## Placing the scanner worker
+
+`scanner-worker` is the only container that sends traffic to targets. Run it on a host or
+network segment that may reach the scopes you approve, and nowhere else. It needs the same
+`.env` (database and Redis access) but no inbound ports. You can run several scanner workers
+in different segments.
+
+## Production checklist
+
+- [ ] `DMZ_ENVIRONMENT=production` (the API refuses to start with default or short secrets).
+- [ ] Unique `DMZ_SECRET_KEY`, `DMZ_ENCRYPTION_KEY` and database password. Back up the
+      encryption key separately; without it stored configurations cannot be decrypted.
+- [ ] TLS in front of nginx (or terminate TLS in nginx) and set `DMZ_CORS_ORIGINS` to your URL.
+- [ ] OIDC with MFA for users (`DMZ_OIDC_*`); keep one break-glass local admin.
+- [ ] PostgreSQL backups (`pg_dump` or volume snapshots) and a restore test.
+- [ ] Don't publish PostgreSQL or Redis ports; the default compose file doesn't.
+- [ ] Approve scopes with a written authorization reference and an expiry date.
+- [ ] Subscribe to GitHub security advisories for this repository.
+
+## Air-gapped sites
+
+Set `DMZ_OFFLINE_MODE=true` and upload NVD JSON, the CISA KEV JSON and the EPSS CSV from
+**Integrations → Vulnerability intelligence**. Build or mirror the images on a connected host.
+
+## Upgrades
+
+```bash
+git pull && docker compose up -d --build
+```
+
+Migrations run automatically. Read `CHANGELOG.md` first; back up the database before
+upgrading across minor versions.

@@ -1,0 +1,35 @@
+{
+  "name": "Network",
+  "rulebase": [
+    {"type": "access-section", "name": "Inbound", "rulebase": [
+      {"type": "access-rule", "rule-number": 1, "name": "Web inbound", "enabled": true,
+       "source": ["any"], "destination": ["h-web01"], "service": ["https"],
+       "action": "accept", "track": {"type": "log"}, "comments": "Public website CHG-5001"},
+      {"type": "access-rule", "rule-number": 2, "name": "Admin from anywhere", "enabled": true,
+       "source": ["any"], "destination": ["h-web01"], "service": ["ssh"],
+       "action": "accept", "track": {"type": "none"}, "comments": ""}
+    ]},
+    {"type": "access-section", "name": "DMZ", "rulebase": [
+      {"type": "access-rule", "rule-number": 3, "name": "DMZ to corp", "enabled": true,
+       "source": ["n-dmz"], "destination": ["g-internal"], "service": ["any"],
+       "action": "accept", "track": {"type": "log"}, "comments": "", "hits": {"value": 0}},
+      {"type": "access-rule", "rule-number": 4, "name": "Cleanup", "enabled": true,
+       "source": ["any"], "destination": ["any"], "service": ["any"],
+       "action": "drop", "track": {"type": "log"}, "comments": "cleanup rule"}
+    ]}
+  ],
+  "objects-dictionary": [
+    {"uid": "any", "name": "Any", "type": "CpmiAnyObject"},
+    {"uid": "accept", "name": "Accept", "type": "RulebaseAction"},
+    {"uid": "drop", "name": "Drop", "type": "RulebaseAction"},
+    {"uid": "log", "name": "Log", "type": "Track"},
+    {"uid": "none", "name": "None", "type": "Track"},
+    {"uid": "h-web01", "name": "web01", "type": "host", "ipv4-address": "172.20.10.10"},
+    {"uid": "n-dmz", "name": "dmz-net", "type": "network", "subnet4": "172.20.10.0", "mask-length4": 24},
+    {"uid": "n-corp", "name": "corp-net", "type": "network", "subnet4": "10.10.0.0", "mask-length4": 16},
+    {"uid": "n-db", "name": "db-net", "type": "network", "subnet4": "10.20.0.0", "mask-length4": 24},
+    {"uid": "g-internal", "name": "internal", "type": "group", "members": ["n-corp", "n-db"]},
+    {"uid": "https", "name": "https", "type": "service-tcp", "port": "443"},
+    {"uid": "ssh", "name": "ssh", "type": "service-tcp", "port": "22"}
+  ]
+}

@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-navy-950: #060b18;
+  --color-navy-900: #0b1426;
+  --color-navy-800: #111d36;
+  --color-navy-700: #1a2a4a;
+  --color-navy-600: #26385e;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+:root { color-scheme: light dark; }
+body { @apply bg-slate-50 text-slate-900 dark:bg-navy-950 dark:text-slate-100 antialiased; }
+.react-flow__attribution { display: none; }
