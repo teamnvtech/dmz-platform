@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic Nmap output for the demo lab -->
+<nmaprun scanner="nmap" args="nmap -sT -sV --top-ports 1000 -oX - 172.20.0.0/16 10.20.0.0/24" start="1765600000" version="7.95">
+  <host><status state="up"/><address addr="172.20.10.10" addrtype="ipv4"/><hostnames><hostname name="dmz-web-01" type="PTR"/></hostnames>
+    <ports>
+      <port protocol="tcp" portid="22"><state state="open"/><service name="ssh" product="OpenSSH" version="8.2p1"><cpe>cpe:/a:openbsd:openssh:8.2p1</cpe></service></port>
+      <port protocol="tcp" portid="80"><state state="open"/><service name="http" product="Apache httpd" version="2.4.49"><cpe>cpe:/a:apache:http_server:2.4.49</cpe></service></port>
+      <port protocol="tcp" portid="443"><state state="open"/><service name="https" product="Apache httpd" version="2.4.49"><cpe>cpe:/a:apache:http_server:2.4.49</cpe></service></port>
+      <port protocol="tcp" portid="8080"><state state="closed"/></port>
+    </ports>
+    <os><osmatch name="Linux 5.4" accuracy="96"/></os>
+  </host>
+  <host><status state="up"/><address addr="172.20.10.20" addrtype="ipv4"/><hostnames><hostname name="dmz-mail-01" type="PTR"/></hostnames>
+    <ports><port protocol="tcp" portid="25"><state state="open"/><service name="smtp" product="Postfix smtpd"/></port></ports>
+  </host>
+  <host><status state="up"/><address addr="172.20.20.10" addrtype="ipv4"/><hostnames><hostname name="dmz-app-01" type="PTR"/></hostnames>
+    <ports><port protocol="tcp" portid="8443"><state state="open"/><service name="https-alt" product="Apache Tomcat" version="9.0.30"><cpe>cpe:/a:apache:tomcat:9.0.30</cpe></service></port></ports>
+  </host>
+  <host><status state="up"/><address addr="10.20.0.5" addrtype="ipv4"/><hostnames><hostname name="int-db-01" type="PTR"/></hostnames>
+    <ports><port protocol="tcp" portid="5432"><state state="open"/><service name="postgresql" product="PostgreSQL DB" version="11.2"><cpe>cpe:/a:postgresql:postgresql:11.2</cpe></service></port></ports>
+  </host>
+  <host><status state="down"/><address addr="172.20.10.99" addrtype="ipv4"/></host>
+  <host><status state="up"/><address addr="198.51.100.7" addrtype="ipv4"/><ports><port protocol="tcp" portid="443"><state state="open"/><service name="https"/></port></ports></host>
+</nmaprun>

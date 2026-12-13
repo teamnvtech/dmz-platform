@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>{{ d.title }}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;background:#f8fafc;color:#0f172a}
+header{background:#0b1426;color:#e2e8f0;padding:24px 40px}header h1{margin:0 0 4px;font-size:24px}
+main{padding:24px 40px;max-width:1200px}h2{border-bottom:2px solid #06b6d4;padding-bottom:4px;margin-top:32px}
+table{border-collapse:collapse;width:100%;font-size:13px;background:#fff}th,td{border:1px solid #e2e8f0;padding:6px 8px;text-align:left;vertical-align:top}
+th{background:#0f172a;color:#fff}.sev{display:inline-block;padding:1px 8px;border-radius:9px;color:#fff;font-size:12px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}.kpi{background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:12px}
+.kpi b{display:block;font-size:22px}.muted{color:#64748b;font-size:12px}
+</style></head><body>
+<header><h1>{{ d.title }}</h1><div>Environment: {{ d.environment }} · Generated {{ d.generated_at }}</div></header>
+<main>
+<h2>Assessment scope</h2><p>{{ d.scope.description }}</p><p>Assessment period: {{ d.scope.period }}</p>
+<h2>Summary</h2><div class="kpis">{% for k, v in d.summary.items() %}<div class="kpi"><span class="muted">{{ k.replace('_',' ')|capitalize }}</span><b>{{ v }}</b></div>{% endfor %}</div>
+{% if d.management_summary %}<h2>Management summary</h2>{% for p in d.management_summary %}<p>{{ p }}</p>{% endfor %}{% endif %}
+{% if d.scenarios %}<h2>Correlated exposure scenarios</h2><table><tr><th>Scenario</th><th>Severity</th><th>Score</th><th>Confidence</th><th>Path</th></tr>
+{% for s in d.scenarios %}<tr><td>{{ s.title }}</td><td><span class="sev" style="background:{{ sev_colors[s.severity] }}">{{ s.severity }}</span></td><td>{{ s.contextual_risk_score }}</td><td>{{ s.confidence }}</td><td>{{ s.path }}</td></tr>{% endfor %}</table>{% endif %}
+{% if d.findings %}<h2>Findings</h2><table><tr><th>Severity</th><th>Title</th><th>Asset / device</th><th>Risk</th><th>Status</th><th>Remediation</th></tr>
+{% for f in d.findings %}<tr><td><span class="sev" style="background:{{ sev_colors[f.severity] }}">{{ f.severity }}</span></td><td>{{ f.title }}{% if f.cve %} <span class="muted">{{ f.cve }}</span>{% endif %}</td><td>{{ f.asset or f.device or '' }}</td><td>{{ f.contextual_risk_score or '' }}</td><td>{{ f.status }}</td><td>{{ f.remediation }}</td></tr>{% endfor %}</table>{% endif %}
+{% if d.report_type == 'inventory' %}<h2>Assets</h2><table><tr><th>Hostname</th><th>IP</th><th>Type</th><th>Zone</th><th>Internet exposed</th><th>Criticality</th><th>Open findings</th></tr>
+{% for a in d.assets %}<tr><td>{{ a.hostname }}</td><td>{{ a.ip_address }}</td><td>{{ a.asset_type }}</td><td>{{ a.zone }}</td><td>{{ a.internet_exposed }}</td><td>{{ a.business_criticality }}</td><td>{{ a.open_findings }}</td></tr>{% endfor %}</table>{% endif %}
+{% if d.control_mappings %}<h2>Control mappings</h2><table><tr><th>Framework</th><th>Control</th><th>Finding</th><th>Status</th><th>Rationale</th></tr>
+{% for m in d.control_mappings %}<tr><td>{{ m.framework }}</td><td>{{ m.control_id }} {{ m.control_title }}</td><td>{{ m.finding_title }}</td><td>{{ m.assessment_status }}</td><td class="muted">{{ m.mapping_rationale }}</td></tr>{% endfor %}</table>{% endif %}
+{% if d.remediation_tasks %}<h2>Remediation tasks</h2><table><tr><th>Finding</th><th>Assignee</th><th>Status</th><th>Due</th></tr>
+{% for t in d.remediation_tasks %}<tr><td>{{ t.finding_title }}</td><td>{{ t.assigned_to or '' }}</td><td>{{ t.status }}</td><td>{{ t.due_date or '' }}</td></tr>{% endfor %}</table>{% endif %}
+{% if d.recommendations %}<h2>Prioritized remediation recommendations</h2><ol>{% for r in d.recommendations %}<li>{{ r }}</li>{% endfor %}</ol>{% endif %}
+<h2>Limitations and missing evidence</h2><ul>{% for l in d.limitations %}<li>{{ l }}</li>{% endfor %}</ul>
+<p class="muted">{{ d.disclaimer }}</p>
+</main></body></html>

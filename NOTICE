@@ -1,0 +1,14 @@
+NV Tech DMZ Security Posture & Exposure Intelligence Platform (Community Edition)
+Copyright 2026 NV Tech
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product integrates with, but does not include, third-party scanners
+(Nmap, Nuclei, Trivy, Greenbone/OpenVAS, OWASP ZAP). Those tools are
+distributed under their own licenses; the scanner container image installs
+Nmap from the Debian archive under the Nmap Public Source License.
+
+Vulnerability intelligence is retrieved at runtime from the NIST National
+Vulnerability Database, the CISA Known Exploited Vulnerabilities catalog and
+FIRST EPSS. This product uses data from the NVD API but is not endorsed or
+certified by the NVD.

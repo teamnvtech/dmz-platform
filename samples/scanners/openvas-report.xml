@@ -1,0 +1,6 @@
+<report id="r1"><report><results>
+<result id="a"><name>Apache HTTP Server Path Traversal</name><host>172.20.10.10<hostname>dmz-web-01</hostname></host><port>443/tcp</port>
+<nvt oid="1.3.6.1.4.1.25623.1.0.117711"><name>Apache HTTP Server 2.4.49 Path Traversal (CVE-2021-41773)</name><cvss_base>7.5</cvss_base><refs><ref type="cve" id="CVE-2021-41773"/><ref type="url" id="https://httpd.apache.org/security/vulnerabilities_24.html"/></refs><solution>Update to version 2.4.51 or later.</solution></nvt>
+<threat>High</threat><severity>7.5</severity><description>The remote host is affected.</description></result>
+<result id="b"><name>SSH Weak Encryption Algorithms</name><host>172.20.10.10</host><port>22/tcp</port><nvt oid="1.3.6.1.4.1.25623.1.0.105611"><name>Weak Encryption Algorithm(s) Supported (SSH)</name><refs/></nvt><threat>Medium</threat><severity>4.3</severity></result>
+</results></report></report>

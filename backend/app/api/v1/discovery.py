@@ -1,0 +1,183 @@
+"""Discovery jobs (scoped scans) and offline scanner-report imports."""
+
+import uuid
+
+from fastapi import APIRouter, Depends, File, Form, UploadFile
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.helpers import env_filter, log_action, scoped
+from app.core.config import get_settings
+from app.core.db import get_db
+from app.core.deps import Principal, get_environment, require
+from app.core.errors import DomainError
+from app.core.pagination import Page, PageParams, paginate
+from app.core.rbac import READ, SCAN, WRITE
+from app.models.entities import Assessment, AssessmentStatus, Asset, NetworkZone, ScanScope
+from app.schemas.common import AssessmentOut, JobIn, ValidateIn
+from app.services.ingest import ingest
+from app.services.plugins.base import PluginError
+from app.services.plugins.registry import PLUGINS, get_plugin
+from app.services.scope import validate_targets
+from app.services.scopes_service import active_scope
+from app.workers import tasks
+
+router = APIRouter(tags=["discovery"])
+
+
+@router.post("/discovery/jobs", response_model=AssessmentOut, status_code=202)
+def create_job(body: JobIn, p: Principal = Depends(require(SCAN)), db: Session = Depends(get_db)) -> Assessment:
+    get_environment(db, p, body.environment_id)
+    scope_row = scoped(db, p, ScanScope, body.scope_id, "Scope")
+    if scope_row.environment_id != body.environment_id:
+        raise DomainError("Scope belongs to a different environment")
+    scope = active_scope(scope_row)
+    validate_targets(scope, body.targets)  # fail fast; re-validated by the worker
+    plugin = get_plugin(body.plugin)
+    errors = plugin.validate_configuration(body.options)
+    if errors:
+        raise DomainError("; ".join(errors))
+    opts = {**body.options, "max_rate": min(int(body.options.get("max_rate", scope_row.max_rate)), scope_row.max_rate)}
+    a = Assessment(
+        environment_id=body.environment_id,
+        scope_id=scope_row.id,
+        assessment_type="discovery" if body.plugin == "nmap" else body.plugin,
+        targets=body.targets,
+        configuration={"plugin": body.plugin, "options": opts},
+        initiated_by_id=p.user.id,
+    )
+    db.add(a)
+    db.flush()
+    log_action(db, p, "assessment.create", "assessment", a.id, plugin=body.plugin, targets=body.targets, scope=str(scope_row.id))
+    db.commit()
+    res = tasks.run_assessment.delay(str(a.id))
+    a.task_id = res.id
+    db.commit()
+    db.refresh(a)
+    return a
+
+
+@router.get("/discovery/jobs", response_model=Page[AssessmentOut])
+def list_jobs(
+    environment_id: uuid.UUID | None = None,
+    page: PageParams = Depends(),
+    p: Principal = Depends(require(READ)),
+    db: Session = Depends(get_db),
+) -> Page:
+    stmt = select(Assessment).where(Assessment.environment_id.in_(env_filter(db, p, environment_id))).order_by(Assessment.created_at.desc())
+    rows, total = paginate(db, stmt, page)
+    return Page(items=[AssessmentOut.model_validate(r) for r in rows], total=total, limit=page.limit, offset=page.offset)
+
+
+@router.get("/discovery/jobs/{job_id}", response_model=AssessmentOut)
+def get_job(job_id: uuid.UUID, p: Principal = Depends(require(READ)), db: Session = Depends(get_db)) -> Assessment:
+    return scoped(db, p, Assessment, job_id, "Job")
+
+
+@router.post("/discovery/jobs/{job_id}/cancel", response_model=AssessmentOut)
+def cancel_job(job_id: uuid.UUID, p: Principal = Depends(require(SCAN)), db: Session = Depends(get_db)) -> Assessment:
+    a = scoped(db, p, Assessment, job_id, "Job")
+    if a.status in {AssessmentStatus.PENDING, AssessmentStatus.RUNNING}:
+        a.status = AssessmentStatus.CANCELLED  # the worker polls this and kills the scanner process group
+        log_action(db, p, "assessment.cancel", "assessment", a.id)
+        db.commit()
+    return a
+
+
+@router.get("/discovery/jobs/{job_id}/results")
+def job_results(job_id: uuid.UUID, p: Principal = Depends(require(READ)), db: Session = Depends(get_db)) -> dict:
+    a = scoped(db, p, Assessment, job_id, "Job")
+    assets = []
+    if a.completed_at and a.started_at:
+        assets = [
+            {
+                "id": str(x.id),
+                "ip_address": x.ip_address,
+                "hostname": x.hostname,
+                "authorized": x.authorized,
+                "lifecycle_status": x.lifecycle_status,
+            }
+            for x in db.scalars(select(Asset).where(Asset.environment_id == a.environment_id, Asset.last_seen_at >= a.started_at))
+        ]
+    return {"status": a.status.value, "summary": a.result_summary, "error": a.error, "assets_seen": assets}
+
+
+@router.get("/integrations/plugins")
+def plugins(p: Principal = Depends(require(READ))) -> list[dict]:
+    return [
+        {**cls().health_check(), "executes_network_traffic": cls.executes_network_traffic, "accepted_formats": list(cls.accepted_formats)}
+        for cls in PLUGINS.values()
+    ]
+
+
+@router.post("/imports")
+async def import_results(
+    environment_id: uuid.UUID = Form(...),
+    plugin: str = Form(...),
+    file: UploadFile = File(...),
+    asset_ip: str | None = Form(None),
+    p: Principal = Depends(require(WRITE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Import a report produced by an external scanner (Nmap XML, Nuclei JSONL,
+    Trivy JSON, Greenbone XML, ZAP JSON). Imported assets are marked
+    'discovered' and unauthorized until confirmed."""
+    get_environment(db, p, environment_id)
+    raw = await file.read(get_settings().max_upload_bytes + 1)
+    if len(raw) > get_settings().max_upload_bytes:
+        raise DomainError("File too large")
+    try:
+        result = get_plugin(plugin).normalize_results(raw)
+    except PluginError as exc:
+        raise DomainError(str(exc)) from exc
+    if plugin == "trivy" and not asset_ip:
+        raise DomainError("Trivy results describe software, not hosts: supply asset_ip")
+    a = Assessment(
+        environment_id=environment_id,
+        assessment_type="import",
+        status=AssessmentStatus.COMPLETED,
+        configuration={"plugin": plugin, "filename": file.filename},
+        initiated_by_id=p.user.id,
+    )
+    db.add(a)
+    stats = ingest(db, environment_id, result, source=f"import:{plugin}", default_asset_ip=asset_ip)
+    a.result_summary = {**stats, "warnings": result.warnings}
+    log_action(db, p, "import.scanner", "assessment", None, plugin=plugin, filename=file.filename, **stats)
+    db.commit()
+    tasks.run_analysis.delay(str(environment_id))
+    return {"assessment_id": str(a.id), **stats, "warnings": result.warnings}
+
+
+@router.post("/connectivity/validate", response_model=AssessmentOut, status_code=202)
+def validate(body: ValidateIn, p: Principal = Depends(require(SCAN)), db: Session = Depends(get_db)) -> Assessment:
+    get_environment(db, p, body.environment_id)
+    scope_row = scoped(db, p, ScanScope, body.scope_id, "Scope")
+    scope = active_scope(scope_row)
+    scoped(db, p, NetworkZone, body.source_zone_id, "Zone")
+    checks = []
+    for c in body.checks:
+        port = int(c.get("port", 0))
+        if not 1 <= port <= 65535:
+            raise DomainError("Each check needs a port between 1 and 65535")
+        if c.get("asset_id"):
+            asset = scoped(db, p, Asset, uuid.UUID(str(c["asset_id"])), "Asset")
+            ip = asset.ip_address
+        else:
+            ip = str(c.get("ip", ""))
+        validate_targets(scope, [ip])
+        checks.append({"ip": ip, "port": port, "asset_id": str(c.get("asset_id")) if c.get("asset_id") else None})
+    a = Assessment(
+        environment_id=body.environment_id,
+        scope_id=scope_row.id,
+        assessment_type="connectivity",
+        targets=[c["ip"] for c in checks],
+        initiated_by_id=p.user.id,
+        configuration={"checks": checks, "source_zone_id": str(body.source_zone_id)},
+    )
+    db.add(a)
+    db.flush()
+    log_action(db, p, "connectivity.validate", "assessment", a.id, checks=len(checks))
+    db.commit()
+    tasks.validate_connectivity.delay(str(a.id))
+    db.refresh(a)
+    return a

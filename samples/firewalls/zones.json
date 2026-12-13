@@ -1,0 +1,79 @@
+{
+  "zones": [
+    {
+      "name": "Internet",
+      "zone_type": "internet",
+      "cidrs": [],
+      "aliases": [
+        "outside",
+        "wan",
+        "wan1",
+        "untrust",
+        "eth0",
+        "wan0"
+      ],
+      "trust_level": 0
+    },
+    {
+      "name": "External DMZ",
+      "zone_type": "external_dmz",
+      "cidrs": [
+        "172.20.10.0/24"
+      ],
+      "aliases": [
+        "dmz",
+        "opt1",
+        "eth1",
+        "dmz0"
+      ],
+      "trust_level": 30
+    },
+    {
+      "name": "Application DMZ",
+      "zone_type": "application_dmz",
+      "cidrs": [
+        "172.20.20.0/24"
+      ],
+      "aliases": [
+        "dmz"
+      ],
+      "trust_level": 40
+    },
+    {
+      "name": "Corporate LAN",
+      "zone_type": "corporate_lan",
+      "cidrs": [
+        "10.10.0.0/16"
+      ],
+      "aliases": [
+        "inside",
+        "internal",
+        "trust",
+        "lan",
+        "eth2",
+        "lan0"
+      ],
+      "trust_level": 70
+    },
+    {
+      "name": "Database",
+      "zone_type": "database",
+      "cidrs": [
+        "10.20.0.0/24"
+      ],
+      "aliases": [],
+      "trust_level": 90
+    },
+    {
+      "name": "Management",
+      "zone_type": "management",
+      "cidrs": [
+        "10.99.0.0/24"
+      ],
+      "aliases": [
+        "mgmt"
+      ],
+      "trust_level": 95
+    }
+  ]
+}

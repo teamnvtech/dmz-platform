@@ -1,0 +1,34 @@
+<?xml version="1.0"?>
+<!-- Sample pfSense config.xml excerpt (synthetic) -->
+<pfsense>
+  <version>23.3</version>
+  <system>
+    <hostname>dmz-pf01</hostname>
+    <webgui><protocol>http</protocol></webgui>
+  </system>
+  <interfaces>
+    <wan><if>vtnet0</if><descr>WAN</descr><ipaddr>203.0.113.5</ipaddr><subnet>24</subnet></wan>
+    <lan><if>vtnet1</if><descr>LAN</descr><ipaddr>10.10.0.1</ipaddr><subnet>16</subnet></lan>
+    <opt1><if>vtnet2</if><descr>DMZ</descr><ipaddr>172.20.10.1</ipaddr><subnet>24</subnet></opt1>
+  </interfaces>
+  <aliases>
+    <alias><name>WEB01</name><type>host</type><address>172.20.10.10</address></alias>
+    <alias><name>WEBPORTS</name><type>port</type><address>80 443</address></alias>
+  </aliases>
+  <filter>
+    <rule><tracker>1001</tracker><type>pass</type><interface>wan</interface><protocol>tcp</protocol>
+      <source><any/></source><destination><address>WEB01</address><port>WEBPORTS</port></destination>
+      <log/><descr>Public web</descr></rule>
+    <rule><tracker>1002</tracker><type>pass</type><interface>wan</interface><protocol>tcp</protocol>
+      <source><any/></source><destination><address>WEB01</address><port>21</port></destination>
+      <descr>legacy ftp</descr></rule>
+    <rule><tracker>2001</tracker><type>pass</type><interface>opt1</interface><protocol>any</protocol>
+      <source><network>opt1</network></source><destination><network>lan</network></destination></rule>
+    <rule><tracker>3001</tracker><type>pass</type><interface>lan</interface><protocol>any</protocol>
+      <source><network>lan</network></source><destination><any/></destination><descr>Default allow LAN to any rule</descr></rule>
+  </filter>
+  <nat>
+    <rule><interface>wan</interface><protocol>tcp</protocol><target>WEB01</target><local-port>443</local-port>
+      <destination><network>wanip</network><port>443</port></destination><descr>web</descr></rule>
+  </nat>
+</pfsense>

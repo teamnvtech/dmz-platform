@@ -1,0 +1,15 @@
+.env
+*.env.local
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+*.egg-info/
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+lab/.lab-credentials
