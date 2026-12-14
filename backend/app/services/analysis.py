@@ -3,7 +3,9 @@ and attack-path correlation across all modules."""
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
+import json
 import uuid
 from typing import Any
 
@@ -49,6 +51,10 @@ def _flows_for_env(db: Session, environment_id: uuid.UUID) -> tuple[list[Any], l
         if parsed is None:
             continue
         res = analyze(parsed, ctx)
+        # Rules for traffic addressed to the firewall host itself (iptables INPUT, nftables
+        # input hook) say nothing about what may pass *through* it, so they are not flows
+        # between zones. They are still analyzed as rules of that device.
+        res.flows = [fl for fl in res.flows if fl.rule.destination_zones != ["self"]]
         per_device.append((dev, res))
         for n in parsed.nat_rules:
             if n.original_destination.networks and n.translated_destination.networks:
@@ -71,6 +77,56 @@ def _flows_for_env(db: Session, environment_id: uuid.UUID) -> tuple[list[Any], l
                 )
             )
     return per_device, flows, nats, fw_findings
+
+
+GROUP_ASSET_LIST_LIMIT = 500
+
+
+def group_scenarios(engine: CorrelationEngine, scenarios: list) -> list:
+    """Collapse scenarios that are the same exposure on many assets.
+
+    Fifty web servers in one zone, reachable through the same firewall rule, with
+    the same vulnerability and the same onward reach are one problem with one fix,
+    not fifty. They become a single scenario that lists the affected assets; the
+    highest-scoring member supplies the path and the score."""
+    groups: dict[tuple, list] = {}
+    for sc in scenarios:
+        entry = engine.assets[sc.asset_ids[0]]
+        first = sc.path[0] if sc.path else {}
+        vulns = tuple(sorted({v.get("cve") or v.get("title", "") for v in first.get("vulnerabilities", [])}))
+        onward = tuple(step.get("to") for step in sc.path[1:])  # same next hops, whichever rule or port allows them
+        sig = (entry.zone, _ref_key(first.get("reference")), vulns, onward, tuple(sorted(sc.zones)))
+        groups.setdefault(sig, []).append(sc)
+    out = []
+    for sig, members in groups.items():
+        if len(members) == 1:
+            out.append(members[0])
+            continue
+        members.sort(key=lambda s: -s.score)
+        rep = members[0]
+        entry = engine.assets[rep.asset_ids[0]]
+        entry_ids = [m.asset_ids[0] for m in members]
+        name = entry.name or entry.ip
+        rep.title = rep.title.replace(f"Internet-facing {name} ", f"{len(members)} internet-facing assets in {entry.zone} ", 1)
+        rep.title = rep.title.replace(f"Internal asset {name} ({entry.zone}) is", f"{len(members)} internal assets in {entry.zone} are", 1)
+        rep.title = rep.title.replace(f"service on {name} ", f"service on {len(members)} assets in {entry.zone} ", 1)
+        rep.description = (
+            f"{rep.description} The same path applies to {len(members)} assets in {entry.zone}; {name} is shown as the example."
+        )
+        rep.affected_assets = [
+            {"id": aid, "name": engine.assets[aid].name or engine.assets[aid].ip, "ip": engine.assets[aid].ip}
+            for aid in entry_ids[:GROUP_ASSET_LIST_LIMIT]
+        ]
+        rep.affected_count = len(members)
+        rep.vulnerability_finding_ids = sorted({v for m in members for v in m.vulnerability_finding_ids})
+        rep.firewall_finding_ids = sorted({v for m in members for v in m.firewall_finding_ids})
+        rep.key = hashlib.sha256(("group:" + json.dumps(sig, default=str, sort_keys=True)).encode()).hexdigest()[:32]
+        out.append(rep)
+    return sorted(out, key=lambda s: -s.score)
+
+
+def _ref_key(ref: Any) -> str:
+    return json.dumps(ref, sort_keys=True, default=str) if ref else ""
 
 
 def run_environment_analysis(db: Session, environment_id: uuid.UUID) -> dict[str, Any]:
@@ -223,7 +279,7 @@ def run_environment_analysis(db: Session, environment_id: uuid.UUID) -> dict[str
         vfindings[fid].contextual_risk_score = sc
         vfindings[fid].risk_factors = factors
     scen_seen: set[str] = set()
-    scenarios = engine.scenarios()
+    scenarios = group_scenarios(engine, engine.scenarios())
     for s in scenarios:
         fp = fingerprint("scenario", s.key)
         scen_seen.add(fp)
@@ -249,6 +305,8 @@ def run_environment_analysis(db: Session, environment_id: uuid.UUID) -> dict[str
                 "asset_ids": s.asset_ids,
                 "vulnerability_finding_ids": s.vulnerability_finding_ids,
                 "firewall_finding_ids": s.firewall_finding_ids,
+                "affected_count": getattr(s, "affected_count", 1),
+                "affected_assets": getattr(s, "affected_assets", []),
             },
         )
         db.flush()

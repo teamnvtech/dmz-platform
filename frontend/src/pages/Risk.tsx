@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { Finding } from "../api/types";
 import { AttackPath } from "../components/AttackPath";
@@ -44,6 +44,14 @@ export default function Risk() {
             <Card title={current.title} actions={<Button variant="secondary" onClick={() => setParams((p) => { p.set("finding", current.id); return p; })}>Details & lifecycle</Button>}>
               <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">{current.description}</p>
               <AttackPath steps={current.evidence.path ?? []} />
+              {(current.evidence.affected_count ?? 1) > 1 && (
+                <details className="mt-3 text-xs text-slate-500">
+                  <summary className="cursor-pointer font-semibold">Same path on {current.evidence.affected_count} assets (one fix covers all)</summary>
+                  <ul className="mt-1 max-h-48 list-disc overflow-auto pl-5">
+                    {current.evidence.affected_assets?.map((a) => <li key={a.id}><Link className="hover:underline" to={`/assets/${a.id}`}>{a.name}</Link> <span className="font-mono">{a.ip}</span></li>)}
+                  </ul>
+                </details>
+              )}
               {(current.evidence.alternate_paths?.length ?? 0) > 0 && (
                 <div className="mt-3 text-xs text-slate-500">
                   <div className="font-semibold">Alternate paths</div>
