@@ -135,3 +135,27 @@ def test_same_zone_pivot_is_inferred():
     assert ["internet", "asset:e", "asset:p", "zone:DB"] in paths
     assert eng._best_edge("asset:e", "asset:p")["evidence_type"] == "inferred"
     assert CorrelationEngine(assets, vulns, flows, zones, model_intra_zone=False).attack_paths() == []
+
+
+def test_scenario_names_the_worst_vulnerability_regardless_of_input_order():
+    from app.services.risk.correlation import AssetCtx, CorrelationEngine, FlowCtx, VulnCtx
+
+    def flow():
+        return FlowCtx(
+            src_any=True, src_nets=[], dst_any=False, dst_nets=["172.30.1.10/32"], src_zones=["Internet"], dst_zones=["Web"],
+            services=[("tcp", 443, 443)], evidence_type="configured", confidence="high", reference={"rule_id": "1"}, firewall_finding_ids=[],
+        )  # fmt: skip
+
+    def vulns():
+        return [
+            VulnCtx("f1", "a1", "Weak thing", "medium", cve="CVE-2026-0002", cvss=5.3, port=443),
+            VulnCtx("f2", "a1", "Bad thing", "critical", cve="CVE-2021-0001", cvss=9.8, kev=True, epss=0.9, port=443),
+            VulnCtx("f3", "a1", "Mid thing", "high", cve="CVE-2024-0003", cvss=7.5, epss=0.8, port=443),
+        ]
+
+    titles = set()
+    for order in (vulns(), list(reversed(vulns()))):
+        eng = CorrelationEngine([AssetCtx("a1", "web", "172.30.1.10", "Web", "external_dmz", 3, False, [("tcp", 443)])], order, [flow()],
+                                {"Internet": "internet", "Web": "external_dmz"}, [])  # fmt: skip
+        titles.update(s.title for s in eng.scenarios())
+    assert len(titles) == 1 and "CVE-2021-0001" in next(iter(titles)), titles

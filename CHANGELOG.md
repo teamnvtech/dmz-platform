@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 - The segmentation findings list showed findings that a later analysis had already resolved.
+- An exposure path is named after the most severe vulnerability on its entry asset (severity,
+  known-exploited, CVSS, EPSS), not whichever the database returned first.
 
 ### Added
 - Cancel discovery from the UI: a Cancel button on each pending or running job and a
