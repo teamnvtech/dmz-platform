@@ -74,3 +74,34 @@ def test_nuclei_runs_without_oast_or_redirects_and_pins_hostnames():
     assert targets == "https://172.20.10.10:8443/login"  # Nuclei never resolves the name itself
     assert cmd[cmd.index("-sni") + 1] == "web.lab"
     assert by_host[None][1] == "172.20.10.5"
+
+
+def test_cancel_kills_scanner_that_ignores_sigterm():
+    import subprocess
+    import time
+
+    from app.services.plugins.base import _stop_group
+
+    # sh and its sleep child both ignore SIGTERM; the group must still die.
+    proc = subprocess.Popen(["sh", "-c", "trap '' TERM; sleep 30 & wait"], start_new_session=True)
+    time.sleep(0.3)
+    start = time.monotonic()
+    _stop_group(proc, grace=1)
+    assert proc.poll() is not None and time.monotonic() - start < 5
+
+
+def test_nmap_cancelled_while_queued_never_starts(tmp_path):
+    from app.core.config import get_settings
+    from app.services.plugins.base import Cancelled
+
+    marker = tmp_path / "ran"
+    fake = tmp_path / "nmap"
+    fake.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+    fake.chmod(0o755)
+    old, get_settings().nmap_path = get_settings().nmap_path, str(fake)
+    try:
+        with pytest.raises(Cancelled):
+            get_plugin("nmap").execute_assessment(SCOPE, ["172.20.10.0/24"], {"profile": "quick"}, lambda: True)
+    finally:
+        get_settings().nmap_path = old
+    assert not marker.exists()

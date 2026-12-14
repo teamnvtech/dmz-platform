@@ -16,6 +16,8 @@ always limited to the caller's organization; only `super_admin` crosses organiza
 - **write:** import configs and scanner results, edit assets, zones, policies, finding status,
   remediation, evidence.
 - **scan:** start discovery jobs and connectivity validation (inside an approved scope only).
+  Cancelling a pending or running discovery job (or a whole split request) needs only `write`,
+  so analysts can stop a scan; every cancellation is audit-logged.
 - **admin:** users, environments, scope approval and revocation, integrations, intelligence feeds.
 - **audit:** read the append-only audit log.
 

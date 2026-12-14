@@ -17,7 +17,7 @@
 | Administration | `/organizations`, `/users`, `/audit-logs`, `/notifications` |
 | Environments | `/environments`, `/zones`, `/zone-policies`, `/scopes` (+ `/approve`, `/revoke`) |
 | Assets | `/assets` (filter), `/assets/import`, `/assets/export` (CSV), `/assets/{id}` (PATCH `authorized` to confirm), `/assets/{id}/services`, `/assets/{id}/vulnerabilities`, `/asset-categories` |
-| Discovery | `/discovery/jobs` (+ cancel, results), `/imports`, `/integrations/plugins`, `/connectivity/validate` |
+| Discovery | `/discovery/jobs` (+ `/{id}/cancel`, results), `/discovery/batches/{batch_id}/cancel` (all jobs of a split request; write permission, audit-logged), `/imports`, `/integrations/plugins`, `/connectivity/validate` |
 | Findings | `/findings` (filter by type, severity, status, asset), `/findings/{id}` (GET detail, PATCH status/owner), `/findings/{id}/remediation`, `/findings/{id}/evidence`, `/evidence/{id}`, `/remediation-tasks`, `/vulnerabilities` |
 | Firewalls | `/firewalls`, `/firewalls/vendors`, `/firewalls/{id}/configurations`, `/rules`, `/findings`, `/analyze`, `/connection` (GET/PUT/DELETE, admin), `/collect` (pull live, scan permission) |
 | Segmentation and risk | `/topology`, `/topology/import`, `/connectivity`, `/analysis/run`, `/risk/scenarios`, `/risk/graph` |

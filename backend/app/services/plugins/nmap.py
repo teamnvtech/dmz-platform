@@ -11,6 +11,7 @@ from defusedxml import ElementTree as SafeET
 
 from app.core.config import get_settings
 from app.services.plugins.base import (
+    Cancelled,
     NormalizedHost,
     NormalizedService,
     PluginError,
@@ -77,6 +78,8 @@ class NmapPlugin(ScannerPlugin):
         self, scope: ScopeDefinition, targets: list[str], options: dict[str, Any], should_cancel: Callable[[], bool] = lambda: False
     ) -> ScanResult:
         cmd = self.build_command(scope, targets, options)
+        if should_cancel():  # cancelled while queued: never start nmap
+            raise Cancelled("assessment cancelled by user")
         xml = run_bounded(cmd, int(options.get("timeout_seconds", get_settings().scan_job_timeout_seconds)), should_cancel)
         return self.normalize_results(xml).restrict_to_scope(scope)
 
