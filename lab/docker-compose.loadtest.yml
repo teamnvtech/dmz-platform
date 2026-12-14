@@ -1,0 +1,54 @@
+# Optional: a local, isolated network for the load-test range so real discovery
+# scans of 10.50.0.0/16 find live hosts and never leave this machine.
+#
+#   docker compose -f docker-compose.yml -f lab/docker-compose.lab.yml \
+#                  -f lab/docker-compose.loadtest.yml up -d
+#
+# `lab_loadtest` is an internal network (Docker gives it no route out). One
+# container, range-sim, answers for every address in it; see lab/rangesim/sim.py.
+services:
+  range-sim:
+    build: ./lab/fwsim            # same small image as the lab firewalls (Python + nftables)
+    image: dmz-platform/fwsim:local
+    entrypoint: ["python", "/lab/rangesim/sim.py"]
+    restart: unless-stopped
+    volumes: ["./lab:/lab:ro"]
+    environment:
+      SIM_CIDR: 10.50.0.0/16
+      SIM_RESERVED: 10.50.255.240/28
+    networks: { lab_loadtest: { ipv4_address: 10.50.255.241 } }
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW, NET_BIND_SERVICE]   # own network namespace only
+    tmpfs: [/run, /tmp]
+    ulimits: { nofile: 65536 }
+
+  # Sets one route inside the scanner's network namespace so the whole range is
+  # reached through range-sim (a single neighbour) instead of 65,536 ARP entries,
+  # which would overflow the kernel's neighbour table. The scanner image and its
+  # privileges are unchanged. Without this helper the range is still an internal,
+  # directly attached network, so traffic for it can never take the default route.
+  range-route:
+    image: dmz-platform/fwsim:local
+    network_mode: "service:scanner-worker"
+    depends_on:
+      scanner-worker: { condition: service_started, restart: true }
+      range-sim: { condition: service_started }
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN]
+    entrypoint:
+      - sh
+      - -c
+      - "while true; do ip route replace 10.50.0.0/17 via 10.50.255.241; ip route replace 10.50.128.0/17 via 10.50.255.241; sleep 30; done"
+
+  scanner-worker:
+    networks: [lab_loadtest]
+
+networks:
+  lab_loadtest:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.50.0.0/16
+          ip_range: 10.50.255.240/28     # real containers get addresses only from this block
+          gateway: 10.50.255.254

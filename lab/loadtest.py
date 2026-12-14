@@ -262,6 +262,26 @@ def cleanup(a: argparse.Namespace) -> int:
     return 0
 
 
+def scope(a: argparse.Namespace) -> int:
+    """Create and approve a scan scope for the load-test range. Only do this when the
+    range is the local simulation (lab/docker-compose.loadtest.yml): approving a range
+    that is not attached locally lets scans leave this machine."""
+    api = login(a)
+    env = find_env(api, a.environment)
+    if env is None:
+        sys.exit(f'Environment "{a.environment}" does not exist')
+    name = "Load test range (local simulation)"
+    scopes = api.json("GET", f"/scopes?environment_id={env['id']}")
+    row = next((s for s in scopes if s["name"] == name), None)  # type: ignore[union-attr]
+    if row is None:
+        row = api.json("POST", "/scopes", {"environment_id": env["id"], "name": name, "allowed_cidrs": [a.cidr], "max_rate": a.max_rate,
+                                           "authorization_reference": "LOADTEST-LOCAL-SIM"})
+    if not row.get("approved_at"):  # type: ignore[union-attr]
+        api.json("POST", f"/scopes/{row['id']}/approve")  # type: ignore[index]
+    print(f'scope "{name}" for {a.cidr} is approved in "{a.environment}" (max {a.max_rate} packets/s)')
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -272,18 +292,20 @@ def main() -> int:
     g.add_argument("--vuln-rate", type=float, default=0.02, help="chance that a matching service has a finding")
     g.add_argument("--include-network-address", action="store_true", default=True, help="also use the .0.0 address (65,535 assets in a /16)")
     g.add_argument("--out", default="loadtest-data")
-    for name in ("run", "cleanup"):
+    for name in ("run", "cleanup", "scope"):
         r = sub.add_parser(name)
         r.add_argument("--url", default="http://localhost:8080")
         r.add_argument("--email", required=True)
         r.add_argument("--password", required=True)
         r.add_argument("--environment", default=ENV_NAME, help='environment to load into; default is a separate "Load Test" environment')
-        if name == "cleanup":
-            r.add_argument("--cidr", default="10.50.0.0/16", help="range to remove when cleaning a shared environment")
+        if name in ("cleanup", "scope"):
+            r.add_argument("--cidr", default="10.50.0.0/16", help="the load-test range")
+        if name == "scope":
+            r.add_argument("--max-rate", type=int, default=10000, help="packets per second allowed for scans of the range")
         if name == "run":
             r.add_argument("--dir", default="loadtest-data")
     a = ap.parse_args()
-    return {"generate": generate, "run": run, "cleanup": cleanup}[a.cmd](a)
+    return {"generate": generate, "run": run, "cleanup": cleanup, "scope": scope}[a.cmd](a)
 
 
 if __name__ == "__main__":

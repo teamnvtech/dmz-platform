@@ -126,7 +126,7 @@ function Discovery() {
           Large ranges are split into several jobs automatically. Anything outside the approved scope rejects the whole request.
         </p>
         <Label text="Profile"><Select value={profile} onChange={(e) => setProfile(e.target.value)}>
-          <option value="discovery">Host discovery only</option><option value="standard">Top 1000 TCP ports + versions</option><option value="thorough">All TCP ports + versions</option>
+          <option value="discovery">Host discovery only</option><option value="quick">Top 100 TCP ports (fast, large ranges)</option><option value="standard">Top 1000 TCP ports + versions</option><option value="thorough">All TCP ports + versions</option>
         </Select></Label>
         <ErrorText error={run.error} />
         <Button onClick={() => run.mutate()} disabled={!scopeId || (!wholeScope && !targets.trim()) || run.isPending}>Start scan</Button>
