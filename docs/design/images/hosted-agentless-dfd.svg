@@ -1,0 +1,190 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1130" viewBox="0 0 1680 1130" font-family="Inter,Segoe UI,Helvetica,Arial,sans-serif"><defs><marker id="a475569" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker><marker id="a6d28d9" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6d28d9"/></marker><marker id="ab91c1c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b91c1c"/></marker><marker id="a0e7490" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0e7490"/></marker><marker id="a15803d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#15803d"/></marker></defs><rect width="1680" height="1130" fill="#ffffff"/>
+<text x="30" y="38" font-size="20" font-weight="700" fill="#0f172a" text-anchor="start">Hosted, agentless deployment: data flow diagram with defense-in-depth layers</text>
+<text x="30" y="60" font-size="12" font-weight="400" fill="#475569" text-anchor="start">Design only. Dashed boxes are trust boundaries. Numbered arrows are data flows; the arrow points from whoever opens the connection.</text>
+<rect x="30" y="80" width="300" height="360" rx="14" fill="#fef2f2" stroke="#b91c1c" stroke-width="2" stroke-dasharray="8 5"/>
+<text x="44" y="102" font-size="13" font-weight="700" fill="#b91c1c" text-anchor="start">UNTRUSTED: Internet</text>
+<rect x="60" y="120" width="240" height="52" rx="10" fill="#fff" stroke="#b91c1c" stroke-width="1.5"/>
+<text x="180.0" y="142" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">Attacker / any internet host</text>
+<text x="180.0" y="160" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">sees only the public side</text>
+<text x="60" y="196" font-size="11" font-weight="600" fill="#b91c1c" text-anchor="start">real attack surface</text>
+<text x="60" y="262" font-size="11" font-weight="500" fill="#0e7490" text-anchor="start">Flow 1: external scan of the customer's</text>
+<text x="60" y="277" font-size="11" font-weight="500" fill="#0e7490" text-anchor="start">verified public ranges, from our cloud</text>
+<rect x="60" y="330" width="240" height="62" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+<text x="180.0" y="352" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">Customer users (browser)</text>
+<text x="180.0" y="370" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">SSO + MFA at customer IdP</text>
+<rect x="370" y="80" width="1280" height="360" rx="14" fill="#f8fafc" stroke="#334155" stroke-width="2" stroke-dasharray="8 5"/>
+<text x="384" y="102" font-size="13" font-weight="700" fill="#334155" text-anchor="start">CUSTOMER NETWORK</text>
+<rect x="395" y="150" width="150" height="62" rx="10" fill="#fff7ed" stroke="#c2410c" stroke-width="1.5"/>
+<text x="470.0" y="172" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">Edge firewall</text>
+<text x="470.0" y="190" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">public-side policy</text>
+<rect x="570" y="112" width="300" height="135" rx="14" fill="#fff7ed" stroke="#c2410c" stroke-width="2" stroke-dasharray="8 5"/>
+<text x="584" y="134" font-size="13" font-weight="700" fill="#c2410c" text-anchor="start">DMZ: public side (public IPs)</text>
+<rect x="590" y="150" width="125" height="62" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+<text x="652.5" y="172" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">Web / mail</text>
+<text x="652.5" y="190" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">published services</text>
+<rect x="730" y="150" width="125" height="62" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+<text x="792.5" y="172" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">VPN / portals</text>
+<text x="792.5" y="190" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">published services</text>
+<rect x="570" y="268" width="300" height="160" rx="14" fill="#fefce8" stroke="#a16207" stroke-width="2" stroke-dasharray="8 5"/>
+<text x="584" y="290" font-size="13" font-weight="700" fill="#a16207" text-anchor="start">DMZ: corp-facing side (private IPs)</text>
+<rect x="590" y="306" width="125" height="62" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+<text x="652.5" y="328" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">Same DMZ hosts</text>
+<text x="652.5" y="346" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">private interfaces</text>
+<rect x="730" y="306" width="125" height="62" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+<text x="792.5" y="328" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">App tier</text>
+<text x="792.5" y="346" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">reached from web</text>
+<text x="590" y="392" font-size="11" font-weight="600" fill="#a16207" text-anchor="start">What can each DMZ host reach inward?</text>
+<text x="590" y="410" font-size="11" font-weight="500" fill="#15803d" text-anchor="start">Flow 2: scope-limited discovery from the collector</text>
+<rect x="895" y="306" width="140" height="62" rx="10" fill="#fefce8" stroke="#a16207" stroke-width="1.5"/>
+<text x="965.0" y="328" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">Internal firewall</text>
+<text x="965.0" y="346" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">corp-side policy</text>
+<rect x="1060" y="268" width="250" height="160" rx="14" fill="#f5f3ff" stroke="#6d28d9" stroke-width="2" stroke-dasharray="8 5"/>
+<text x="1074" y="290" font-size="13" font-weight="700" fill="#6d28d9" text-anchor="start">INTERNAL: restricted zones</text>
+<rect x="1078" y="306" width="105" height="62" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+<text x="1130.5" y="342.0" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">Databases</text>
+<rect x="1193" y="306" width="105" height="62" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+<text x="1245.5" y="342.0" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">Corp LAN</text>
+<rect x="1060" y="100" width="570" height="150" rx="14" fill="#f0fdf4" stroke="#15803d" stroke-width="2" stroke-dasharray="8 5"/>
+<text x="1074" y="122" font-size="13" font-weight="700" fill="#15803d" text-anchor="start">MANAGEMENT NETWORK</text>
+<rect x="1078" y="138" width="170" height="66" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+<text x="1163.0" y="160" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">Firewall managers</text>
+<text x="1163.0" y="178" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">Panorama, FortiManager,</text>
+<text x="1163.0" y="193" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">Check Point Mgmt</text>
+<rect x="1290" y="138" width="180" height="66" rx="10" fill="#dcfce7" stroke="#15803d" stroke-width="1.5"/>
+<text x="1380.0" y="160" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">Collector (1 per site)</text>
+<text x="1380.0" y="178" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">container or VM,</text>
+<text x="1380.0" y="193" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">no inbound ports</text>
+<text x="1485" y="150" font-size="11" font-weight="500" fill="#15803d" text-anchor="start">Holds the read-only</text>
+<text x="1485" y="165" font-size="11" font-weight="500" fill="#15803d" text-anchor="start">service accounts.</text>
+<text x="1485" y="180" font-size="11" font-weight="500" fill="#15803d" text-anchor="start">Outbound-only.</text>
+<text x="1078" y="236" font-size="11" font-weight="500" fill="#15803d" text-anchor="start">Flow 3: read-only config pull</text>
+<text x="1436" y="385" font-size="11" font-weight="500" fill="#15803d" text-anchor="start">Flow 4: outbound-only mTLS on 443.</text>
+<text x="1436" y="400" font-size="11" font-weight="500" fill="#15803d" text-anchor="start">Results go up; jobs are polled.</text>
+<rect x="30" y="470" width="1010" height="420" rx="14" fill="#ecfeff" stroke="#0e7490" stroke-width="2" stroke-dasharray="8 5"/>
+<text x="44" y="492" font-size="13" font-weight="700" fill="#0e7490" text-anchor="start">NV TECH CLOUD (SaaS)</text>
+<rect x="60" y="510" width="235" height="62" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+<text x="177.5" y="532" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">L1  Edge: WAF + API gateway</text>
+<text x="177.5" y="550" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">TLS 1.3, rate limits, collector mTLS</text>
+<rect x="60" y="600" width="235" height="62" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+<text x="177.5" y="622" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">External scanner pool</text>
+<text x="177.5" y="640" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">fixed egress IPs, verified ranges only</text>
+<rect x="325" y="510" width="235" height="62" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+<text x="442.5" y="532" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">L2  Ingestion API</text>
+<text x="442.5" y="550" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">validation, tenant from certificate</text>
+<rect x="325" y="600" width="235" height="62" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+<text x="442.5" y="622" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">L2  Connector workers</text>
+<text x="442.5" y="640" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">cloud and manager APIs, read-only</text>
+<rect x="590" y="510" width="215" height="62" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+<text x="697.5" y="532" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">L3  Analysis workers</text>
+<text x="697.5" y="550" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">parsers, segmentation, attack paths</text>
+<rect x="590" y="600" width="215" height="62" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+<text x="697.5" y="622" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">L3  Web app + REST API</text>
+<text x="697.5" y="640" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">RBAC, audit log</text>
+<rect x="835" y="510" width="185" height="48" rx="0" fill="#f8fafc" stroke="none" stroke-width="0"/>
+<path d="M835,510 H1020 M835,558 H1020 M835,510 V558" stroke="#334155" stroke-width="1.5" fill="none"/>
+<text x="927.5" y="530" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">Tenant data store</text>
+<text x="927.5" y="547" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">per-tenant keys</text>
+<rect x="835" y="574" width="185" height="48" rx="0" fill="#f8fafc" stroke="none" stroke-width="0"/>
+<path d="M835,574 H1020 M835,622 H1020 M835,574 V622" stroke="#334155" stroke-width="1.5" fill="none"/>
+<text x="927.5" y="594" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">Secrets vault (KMS)</text>
+<text x="927.5" y="611" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">read-only creds, per tenant</text>
+<rect x="835" y="638" width="185" height="48" rx="0" fill="#f8fafc" stroke="none" stroke-width="0"/>
+<path d="M835,638 H1020 M835,686 H1020 M835,638 V686" stroke="#334155" stroke-width="1.5" fill="none"/>
+<text x="927.5" y="658" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">Audit log</text>
+<text x="927.5" y="675" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">append-only</text>
+<text x="60" y="770" font-size="12" font-weight="700" fill="#0e7490" text-anchor="start">Defense in depth inside the cloud (every tenant isolated)</text>
+<text x="60" y="790.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">• Network: private subnets, no inbound except the edge; scanners and connectors leave through fixed IPs</text>
+<text x="60" y="805.5" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">• Identity: each collector has a per-tenant client certificate; staff access is SSO, just-in-time and logged</text>
+<text x="60" y="821.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">• Data: encrypted in transit and at rest with per-tenant keys; raw firewall configs encrypted separately</text>
+<text x="60" y="836.5" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">• Application: every query is tenant-scoped; scans and pulls are limited to customer-approved scopes</text>
+<text x="60" y="852.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">• Monitoring: append-only audit trail the customer can read; alerts on unusual collector behaviour</text>
+<text x="60" y="878" font-size="12" font-weight="600" fill="#0e7490" text-anchor="start">The cloud never opens a connection into a customer's private network. Private-side data arrives only through flow 4.</text>
+<rect x="1070" y="470" width="580" height="200" rx="14" fill="#f5f3ff" stroke="#6d28d9" stroke-width="2" stroke-dasharray="8 5"/>
+<text x="1084" y="492" font-size="13" font-weight="700" fill="#6d28d9" text-anchor="start">CUSTOMER CLOUD ACCOUNTS + SYSTEMS OF RECORD</text>
+<rect x="1090" y="505" width="170" height="62" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+<text x="1175.0" y="527" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">AWS / Azure / GCP</text>
+<text x="1175.0" y="545" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">security groups, NACLs,</text>
+<text x="1175.0" y="560" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">routes, load balancers</text>
+<rect x="1280" y="505" width="170" height="62" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+<text x="1365.0" y="527" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">CMDB / EDR</text>
+<text x="1365.0" y="545" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">asset + software inventory</text>
+<rect x="1470" y="505" width="160" height="62" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+<text x="1550.0" y="533.0" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">Internet-reachable</text>
+<text x="1550.0" y="550.0" font-size="13" font-weight="600" fill="#0f172a" text-anchor="middle">firewall managers</text>
+<text x="1090" y="596.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">Read-only roles the customer creates and can revoke (AWS AssumeRole with</text>
+<text x="1090" y="611.5" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">external ID, Azure Reader, GCP Viewer). No install. Partial coverage.</text>
+<rect x="1070" y="690" width="580" height="200" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="1088" y="714" font-size="13" font-weight="700" fill="#0f172a" text-anchor="start">Coverage tiers</text>
+<text x="1088" y="736.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">A  API-only, zero install: flows 1, 5, 6, 7. Public exposure, cloud rules, and firewall policy</text>
+<text x="1088" y="751.5" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">    where a manager API is reachable. Attack paths from configuration only, lower confidence.</text>
+<text x="1088" y="767.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">B  Collector, recommended: adds flows 2, 3, 4. Private-side discovery, live firewall pulls,</text>
+<text x="1088" y="782.5" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">    verified reachability. Full attack-path coverage.</text>
+<text x="1088" y="798.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">C  Site-to-site VPN instead of a collector: same data as B, but it gives the cloud a routed</text>
+<text x="1088" y="813.5" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">    path inward, so it is offered only on request, with a dedicated tunnel and scope filters.</text>
+<text x="1088" y="829.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">Not offered: domain trust or domain-joined scanning. It gives a third party standing, broad</text>
+<text x="1088" y="844.5" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">    authority and makes the service a path into the customer's identity systems.</text>
+<path d="M300,146 L342,146 L342,168 L395,168" fill="none" stroke="#b91c1c" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ab91c1c)"/>
+<circle cx="342" cy="146" r="12" fill="#b91c1c" stroke="#fff" stroke-width="2"/>
+<text x="342" y="150.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">!</text>
+<path d="M295,631 L310,631 L310,455 L358,455 L358,198 L395,198" fill="none" stroke="#0e7490" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#a0e7490)"/>
+<circle cx="358" cy="300" r="12" fill="#0e7490" stroke="#fff" stroke-width="2"/>
+<text x="358" y="304.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+<path d="M545,181 L590,181" fill="none" stroke="#475569" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#a475569)"/>
+<path d="M1340,204 L1340,258 L652,258 L652,306" fill="none" stroke="#15803d" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#a15803d)"/>
+<circle cx="870" cy="258" r="12" fill="#15803d" stroke="#fff" stroke-width="2"/>
+<text x="870" y="262.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+<path d="M1290,171 L1248,171" fill="none" stroke="#15803d" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#a15803d)"/>
+<circle cx="1269" cy="171" r="12" fill="#15803d" stroke="#fff" stroke-width="2"/>
+<text x="1269" y="175.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
+<path d="M1420,204 L1420,455 L442,455 L442,510" fill="none" stroke="#15803d" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#a15803d)"/>
+<circle cx="1420" cy="350" r="12" fill="#15803d" stroke="#fff" stroke-width="2"/>
+<text x="1420" y="354.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">4</text>
+<path d="M442,662 L442,735 L1050,735 L1050,536 L1090,536" fill="none" stroke="#6d28d9" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#a6d28d9)"/>
+<circle cx="700" cy="735" r="12" fill="#6d28d9" stroke="#fff" stroke-width="2"/>
+<text x="700" y="739.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">5</text>
+<path d="M500,662 L500,752 L1060,752 L1060,655 L1550,655 L1550,567" fill="none" stroke="#6d28d9" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#a6d28d9)" stroke-dasharray="6 4"/>
+<circle cx="800" cy="752" r="12" fill="#6d28d9" stroke="#fff" stroke-width="2"/>
+<text x="800" y="756.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">6</text>
+<path d="M180,392 L180,455 L120,455 L120,510" fill="none" stroke="#475569" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#a475569)"/>
+<circle cx="180" cy="425" r="12" fill="#475569" stroke="#fff" stroke-width="2"/>
+<text x="180" y="429.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">7</text>
+<path d="M295,541 L325,541" fill="none" stroke="#475569" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#a475569)"/>
+<path d="M560,541 L590,541" fill="none" stroke="#475569" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#a475569)"/>
+<path d="M805,534 L835,534" fill="none" stroke="#475569" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#a475569)"/>
+<path d="M855,337 L895,337" fill="none" stroke="#475569" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#a475569)"/>
+<path d="M1035,337 L1078,337" fill="none" stroke="#475569" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#a475569)"/>
+<rect x="30" y="905" width="1620" height="205" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="48" y="930" font-size="13" font-weight="700" fill="#0f172a" text-anchor="start">Data flows and the control at each boundary</text>
+<text x="48" y="952" font-size="11" font-weight="700" fill="#0f172a" text-anchor="start">#</text>
+<text x="75" y="952" font-size="11" font-weight="700" fill="#0f172a" text-anchor="start">Flow</text>
+<text x="430" y="952" font-size="11" font-weight="700" fill="#0f172a" text-anchor="start">Data</text>
+<text x="800" y="952" font-size="11" font-weight="700" fill="#0f172a" text-anchor="start">Controls</text>
+<text x="48" y="973.0" font-size="11.5" font-weight="700" fill="#0e7490" text-anchor="start">1</text>
+<text x="75" y="973.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">Cloud scanner → customer public IPs</text>
+<text x="430" y="973.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">Port and service discovery of the public side</text>
+<text x="800" y="973.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">Ranges need ownership proof (DNS or ASN) and approval; fixed source IPs; rate caps; non-intrusive</text>
+<text x="48" y="994.0" font-size="11.5" font-weight="700" fill="#0e7490" text-anchor="start">2</text>
+<text x="75" y="994.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">Collector → DMZ private side and internal ranges</text>
+<text x="430" y="994.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">Discovery and reachability checks</text>
+<text x="800" y="994.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">Only inside the customer-approved scope; placed and firewalled by the customer; TCP connect, no exploits</text>
+<text x="48" y="1015.0" font-size="11.5" font-weight="700" fill="#0e7490" text-anchor="start">3</text>
+<text x="75" y="1015.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">Collector → firewalls and managers</text>
+<text x="430" y="1015.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">Read-only configuration export</text>
+<text x="800" y="1015.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">Customer-issued read-only accounts stay on the collector and are never sent to the cloud</text>
+<text x="48" y="1036.0" font-size="11.5" font-weight="700" fill="#0e7490" text-anchor="start">4</text>
+<text x="75" y="1036.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">Collector → NV Tech ingestion</text>
+<text x="430" y="1036.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">Normalized results, encrypted configs, heartbeats</text>
+<text x="800" y="1036.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">Outbound-only mTLS; per-tenant certificate; no listener; signed job definitions; customer can cut it at their firewall</text>
+<text x="48" y="1057.0" font-size="11.5" font-weight="700" fill="#0e7490" text-anchor="start">5</text>
+<text x="75" y="1057.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">NV Tech connectors → cloud provider APIs</text>
+<text x="430" y="1057.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">Security groups, routes, load balancers</text>
+<text x="800" y="1057.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">Customer-created read-only role with external ID; revocable; least-privilege policy published</text>
+<text x="48" y="1078.0" font-size="11.5" font-weight="700" fill="#0e7490" text-anchor="start">6</text>
+<text x="75" y="1078.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">NV Tech connectors → manager, CMDB, EDR APIs</text>
+<text x="430" y="1078.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">Policy and inventory (API-only tier)</text>
+<text x="800" y="1078.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">Internet-reachable endpoints only; read-only API keys in the vault; allow-list to our egress IPs</text>
+<text x="48" y="1099.0" font-size="11.5" font-weight="700" fill="#0e7490" text-anchor="start">7</text>
+<text x="75" y="1099.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">User → web app</text>
+<text x="430" y="1099.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">Findings, attack paths, reports</text>
+<text x="800" y="1099.0" font-size="11.5" font-weight="400" fill="#0f172a" text-anchor="start">Customer SSO + MFA, RBAC, tenant isolation, audit log</text>
+</svg>
