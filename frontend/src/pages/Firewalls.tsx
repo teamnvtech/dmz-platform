@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api/client";
-import type { FirewallConnection, Scope, Finding, Firewall, Rule } from "../api/types";
+import { canWrite } from "../api/rbac";
+import type { FirewallConnection, Scope, Finding, Firewall, Organization, Rule, User } from "../api/types";
 import { useEnv } from "../components/env";
 import { FindingDrawer } from "../components/FindingDrawer";
 import { Badge, Button, Card, ErrorText, fmtDate, Input, Label, PageHeader, Select, SeverityBadge, StatusBadge, Table, Td } from "../components/ui";
@@ -13,6 +14,8 @@ export default function Firewalls() {
   const vendors = useQuery({ queryKey: ["vendors"], queryFn: () => api.get<{ vendor: string; name: string }[]>("/firewalls/vendors") });
   const [selected, setSelected] = useState<string | null>(null);
   const [form, setForm] = useState({ hostname: "", vendor: "cisco_asa" });
+  // Same query key as the header, so this is served from cache.
+  const me = useQuery({ queryKey: ["me"], queryFn: () => api.get<{ user: User; organization: Organization }>("/auth/me") });
   const fwId = selected ?? fws.data?.[0]?.id ?? null;
   const create = useMutation({ mutationFn: () => api.post<Firewall>("/firewalls", { ...form, environment_id: envId }), onSuccess: (f) => { setSelected(f.id); void qc.invalidateQueries({ queryKey: ["firewalls"] }); } });
   return (
@@ -38,13 +41,13 @@ export default function Firewalls() {
             </div>
           </Card>
         </div>
-        <div className="min-w-0 xl:col-span-3">{fwId ? <FirewallDetail key={fwId} id={fwId} onDeleted={() => { setSelected(null); void qc.invalidateQueries({ queryKey: ["firewalls"] }); }} /> : <Card><p className="text-sm text-slate-500">Register a firewall and upload its configuration export.</p></Card>}</div>
+        <div className="min-w-0 xl:col-span-3">{fwId ? <FirewallDetail key={fwId} id={fwId} canDelete={canWrite(me.data?.user.role)} onDeleted={() => { setSelected(null); void qc.invalidateQueries({ queryKey: ["firewalls"] }); }} /> : <Card><p className="text-sm text-slate-500">Register a firewall and upload its configuration export.</p></Card>}</div>
       </div>
     </>
   );
 }
 
-function FirewallDetail({ id, onDeleted }: { id: string; onDeleted: () => void }) {
+export function FirewallDetail({ id, canDelete, onDeleted }: { id: string; canDelete: boolean; onDeleted: () => void }) {
   const qc = useQueryClient();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const del = useMutation({ mutationFn: () => api.del(`/firewalls/${id}`), onSuccess: onDeleted });
@@ -70,8 +73,8 @@ function FirewallDetail({ id, onDeleted }: { id: string; onDeleted: () => void }
         {conn.data?.url && <Button onClick={() => pull.mutate()} disabled={pull.isPending}>{pull.isPending ? "Pulling…" : "Pull live config"}</Button>}
         <label className="cursor-pointer rounded-md border border-slate-300 px-3 py-1.5 text-sm dark:border-navy-600">Upload configuration
           <input type="file" hidden onChange={(e) => e.target.files?.[0] && upload.mutate(e.target.files[0])} /></label>
-        <Button variant="danger" onClick={() => setConfirmDelete(true)}>Delete firewall</Button></>}>
-      {confirmDelete && (
+        {canDelete && <Button variant="danger" onClick={() => setConfirmDelete(true)}>Delete firewall</Button>}</>}>
+      {canDelete && confirmDelete && (
         <div role="alertdialog" aria-label="Confirm firewall deletion" className="mb-3 rounded-md border border-red-500/50 bg-red-500/10 p-3 text-sm">
           <p>Delete <strong>{fw.data?.hostname}</strong>? This removes its stored configurations, {rules.data?.length ?? 0} rules, its findings and its live connection settings. It cannot be undone, and the deletion is recorded in the audit log.</p>
           <div className="mt-2 flex gap-2">

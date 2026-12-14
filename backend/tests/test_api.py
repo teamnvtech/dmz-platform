@@ -382,3 +382,33 @@ def test_analysis_is_repeatable(client, admin_headers, lab_env):
     assert out.status_code == 200 and out.json()["deleted"] == 1
     left = client.get(f"{API}/assets", params={"environment_id": lab_env["id"], "q": "rep-"}, headers=admin_headers).json()
     assert [x["ip_address"] for x in left["items"]] == ["172.20.10.201"]
+
+
+def test_firewall_delete_cascades_and_needs_write(client, admin_headers):
+    env = client.post(f"{API}/environments", json={"name": f"fw-delete-{uuid.uuid4().hex[:6]}"}, headers=admin_headers).json()
+    fw = client.post(
+        f"{API}/firewalls", json={"environment_id": env["id"], "vendor": "cisco_asa", "hostname": "wrong-fw"}, headers=admin_headers
+    ).json()
+    r = client.post(
+        f"{API}/firewalls/{fw['id']}/configurations",
+        files={"file": ("asa.cfg", (SAMPLES / "firewalls" / "cisco-asa.cfg").read_bytes())},
+        headers=admin_headers,
+    )
+    assert r.status_code == 201, r.text
+    assert client.get(f"{API}/firewalls/{fw['id']}/findings", headers=admin_headers).json()
+
+    email = f"viewer-{uuid.uuid4().hex[:6]}@acme.example"
+    client.post(f"{API}/users", json={"email": email, "role": "viewer", "password": "viewer-password-123"}, headers=admin_headers)
+    vh = login(client, email, "viewer-password-123")
+    assert client.delete(f"{API}/firewalls/{fw['id']}", headers=vh).status_code == 403
+
+    assert client.delete(f"{API}/firewalls/{fw['id']}", headers=admin_headers).status_code == 204
+    assert client.get(f"{API}/firewalls/{fw['id']}", headers=admin_headers).status_code == 404
+    assert client.get(f"{API}/firewalls", params={"environment_id": env["id"]}, headers=admin_headers).json() == []
+    from app.core.db import SessionLocal
+    from app.models.entities import SecurityFinding
+
+    with SessionLocal() as db:
+        assert db.query(SecurityFinding).filter(SecurityFinding.firewall_device_id == uuid.UUID(fw["id"])).count() == 0
+    logs = client.get(f"{API}/audit-logs", params={"limit": 500}, headers=admin_headers).json()["items"]
+    assert any(e["action"] == "firewall.delete" for e in logs)
