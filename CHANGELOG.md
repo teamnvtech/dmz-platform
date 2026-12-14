@@ -7,21 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
-- The segmentation findings list showed findings that a later analysis had already resolved.
-- An exposure path is named after the most severe vulnerability on its entry asset (severity,
-  known-exploited, CVSS, EPSS), not whichever the database returned first.
-
-### Added
-- Cancel discovery from the UI: a Cancel button on each pending or running job and a
-  "Cancel request" button for every job of a split request, both with confirmation.
-  New endpoint `POST /discovery/batches/{batch_id}/cancel`; job and batch cancels need the
-  `write` permission and are audit-logged (`assessment.cancel`, `assessment.batch_cancel`).
-  Queued Celery tasks are revoked, and a running nmap is stopped within about a second.
-
-### Fixed
-- A cancel that landed while a worker was picking up the job could be overwritten with
-  `running`; the worker now claims a job only if it is still active.
-- A cancelled scanner that ignores SIGTERM is now killed with SIGKILL after 10 s.
+- The release workflow signs in to GHCR before generating image SBOMs, so the
+  `assets` job works while the packages are still private.
 
 ## [0.2.0] - 2026-12-14
 
@@ -75,6 +62,11 @@ All notable changes to this project are documented here. The format follows
 - `lab/loadtest.py --environment "DMZ Lab"` loads the synthetic estate into an existing
   environment; `cleanup` then removes only the load-test data.
 - Design proposal for a hosted, agentless deployment (`docs/design/hosted-agentless.md`).
+- Cancel discovery from the UI: a Cancel button on each pending or running job and a
+  "Cancel request" button for every job of a split request, both with confirmation.
+  New endpoint `POST /discovery/batches/{batch_id}/cancel`; job and batch cancels need the
+  `write` permission and are audit-logged (`assessment.cancel`, `assessment.batch_cancel`).
+  Queued Celery tasks are revoked, and a running nmap is stopped within about a second.
 
 ### Changed
 - Bulk ingest: scanner results are matched and written in batches (65,535 assets in about
@@ -106,6 +98,12 @@ All notable changes to this project are documented here. The format follows
   input to the next, and is cleared when the policy stops exposing the asset.
 - Refresh-token reuse now revokes all of the user's sessions.
 - Posture score no longer collapses to zero when one finding source dominates.
+- The segmentation findings list showed findings that a later analysis had already resolved.
+- An exposure path is named after the most severe vulnerability on its entry asset (severity,
+  known-exploited, CVSS, EPSS), not whichever the database returned first.
+- A cancel that landed while a worker was picking up the job could be overwritten with
+  `running`; the worker now claims a job only if it is still active.
+- A cancelled scanner that ignores SIGTERM is now killed with SIGKILL after 10 s.
 
 ## [0.1.0] - 2026-12-13
 
