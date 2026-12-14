@@ -9,7 +9,7 @@ import { Button, Card, ErrorText, Input, Label, PageHeader, Select, Table, Td, B
 import { FindingsTable } from "./Vulnerabilities";
 
 interface Topology {
-  zones: { id: string; name: string; zone_type: string; cidrs: string[]; trust_level: number }[];
+  zones: { id: string; name: string; zone_type: string; cidrs: string[]; trust_level: number; asset_count?: number }[];
   assets: { id: string; label: string; ip: string; zone_id: string | null; internet_exposed: boolean }[];
   graph: { edges: { source: string; target: string; ports: number[]; evidence_type: string; reference: Record<string, string> }[] };
   relationships: { source: string; target: string; services: string[]; evidence: { type: string; status: string }[] }[];
@@ -28,11 +28,12 @@ export function TopologyView({ topo }: { topo: Topology }) {
     const zoneNodeByName = new Map<string, string>();
     zs.forEach((z, i) => {
       const members = byZone.get(z.id) ?? [];
-      const h = Math.max(110, 60 + members.length * 52);
-      nodes.push({ id: `z-${z.id}`, position: { x: i * colW, y: 0 }, data: { label: `${z.name}\n${z.cidrs.join(", ")}` },
+      const h = Math.max(110, 76 + members.length * 52);
+      const hidden = (z.asset_count ?? members.length) - members.length;
+      nodes.push({ id: `z-${z.id}`, position: { x: i * colW, y: 0 }, data: { label: `${z.name}\n${z.cidrs.join(", ")}${hidden > 0 ? `\n${members.length} of ${(z.asset_count ?? 0).toLocaleString()} assets shown` : ""}` },
         style: { width: colW - 30, height: h, background: `${ZONE_COLOR[z.zone_type] ?? "#64748b"}14`, border: `1px solid ${ZONE_COLOR[z.zone_type] ?? "#64748b"}`, color: "#cbd5e1", fontSize: 11, whiteSpace: "pre-line", textAlign: "left", padding: 6, borderRadius: 10 } });
       zoneNodeByName.set(z.name, `z-${z.id}`);
-      members.forEach((a, j) => nodes.push({ id: `asset:${a.id}`, parentId: `z-${z.id}`, extent: "parent", position: { x: 10, y: 44 + j * 52 },
+      members.forEach((a, j) => nodes.push({ id: `asset:${a.id}`, parentId: `z-${z.id}`, extent: "parent", position: { x: 10, y: 60 + j * 52 },
         data: { label: `${a.label}\n${a.ip}` }, style: { width: colW - 50, fontSize: 11, whiteSpace: "pre-line", background: "#111d36", color: "#e2e8f0", border: a.internet_exposed ? "1px solid #ef4444" : "1px solid #26385e", borderRadius: 6, padding: 4 } }));
     });
     if (!zs.some((z) => z.zone_type === "internet")) nodes.push({ id: "internet", position: { x: -colW, y: 0 }, data: { label: "Internet" }, style: { background: "#ef444422", color: "#fecaca", border: "1px solid #ef4444" } });

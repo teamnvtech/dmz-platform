@@ -6,7 +6,7 @@ from fastapi.responses import Response
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.api.helpers import env_filter, log_action, scoped
+from app.api.helpers import env_filter, log_action, scoped, severity_rank
 from app.core.config import get_settings
 from app.core.crypto import get_box
 from app.core.db import get_db
@@ -38,13 +38,13 @@ from app.schemas.common import (
 from app.services.findings import change_status
 
 router = APIRouter(tags=["vulnerabilities & findings"])
-SORTS = {
-    "risk": SecurityFinding.contextual_risk_score.desc().nulls_last(),
-    "severity": SecurityFinding.severity,
-    "newest": SecurityFinding.first_detected_at.desc(),
-    "updated": SecurityFinding.last_detected_at.desc(),
+_RISK_DESC = SecurityFinding.contextual_risk_score.desc().nulls_last()
+SORTS: dict[str, tuple] = {
+    "risk": (_RISK_DESC, severity_rank()),
+    "severity": (severity_rank(), _RISK_DESC),
+    "newest": (SecurityFinding.first_detected_at.desc(),),
+    "updated": (SecurityFinding.last_detected_at.desc(),),
 }
-SEV_CASE_ORDER = ["critical", "high", "medium", "low", "info"]
 
 
 @router.get("/vulnerabilities", response_model=Page[VulnerabilityOut])
@@ -113,7 +113,7 @@ def list_findings(
         stmt = stmt.where(SecurityFinding.check_id == check_id)
     if q:
         stmt = stmt.where(SecurityFinding.title.ilike(f"%{q}%"))
-    rows, total = paginate(db, stmt.order_by(SORTS[sort], SecurityFinding.id), page)
+    rows, total = paginate(db, stmt.order_by(*SORTS[sort], SecurityFinding.id), page)
     return Page(items=[FindingOut.model_validate(r) for r in rows], total=total, limit=page.limit, offset=page.offset)
 
 

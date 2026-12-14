@@ -64,6 +64,7 @@ export const SEV_CLASS: Record<Severity, string> = {
   low: "bg-blue-500 text-white",
   info: "bg-slate-500 text-white",
 };
+export const SEV_ORDER: Severity[] = ["critical", "high", "medium", "low", "info"];
 export const SEV_COLOR: Record<Severity, string> = { critical: "#dc2626", high: "#f97316", medium: "#fbbf24", low: "#3b82f6", info: "#64748b" };
 
 export function SeverityBadge({ severity }: { severity: Severity }) {

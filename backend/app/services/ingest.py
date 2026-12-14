@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -20,23 +21,55 @@ from app.services.findings import fingerprint, upsert_finding
 from app.services.plugins.base import NormalizedVuln, ScanResult
 from app.services.zones_service import zone_context, zone_for_ip
 
+CHUNK = 5000
 
-def get_or_create_asset(db: Session, environment_id: uuid.UUID, ip: str, hostname: str = "") -> tuple[Asset, bool]:
-    a = db.scalar(select(Asset).where(Asset.environment_id == environment_id, Asset.ip_address == ip))
-    if a:
-        return a, False
-    ctx, _ = zone_context(db, environment_id)
-    a = Asset(
-        environment_id=environment_id,
-        ip_address=ip,
-        hostname=hostname,
-        network_zone_id=zone_for_ip(ctx, ip),
-        lifecycle_status="discovered",
-        authorized=False,
-    )
-    db.add(a)
-    db.flush()
-    return a, True
+
+def _chunks(items: list, n: int = CHUNK) -> Iterator[list]:
+    for i in range(0, len(items), n):
+        yield items[i : i + n]
+
+
+class AssetCache:
+    """Bulk get-or-create for one ingest run: a handful of set-based queries
+    instead of one lookup per host and service (matters from ~1,000 hosts up)."""
+
+    def __init__(self, db: Session, environment_id: uuid.UUID, ips: Iterable[str]) -> None:
+        self.db, self.environment_id = db, environment_id
+        self.ctx, _ = zone_context(db, environment_id)
+        self.assets: dict[str, Asset] = {}
+        for part in _chunks(sorted(set(ips))):
+            for a in db.scalars(select(Asset).where(Asset.environment_id == environment_id, Asset.ip_address.in_(part))):
+                self.assets[a.ip_address] = a
+        self.services: dict[tuple[uuid.UUID, int, str], Service] = {}
+        for part in _chunks([a.id for a in self.assets.values()]):
+            for s in db.scalars(select(Service).where(Service.asset_id.in_(part))):
+                self.services[(s.asset_id, s.port, s.protocol)] = s
+
+    def asset(self, ip: str, hostname: str = "") -> tuple[Asset, bool]:
+        a = self.assets.get(ip)
+        if a is not None:
+            return a, False
+        a = Asset(
+            id=uuid.uuid4(),
+            environment_id=self.environment_id,
+            ip_address=ip,
+            hostname=hostname,
+            network_zone_id=zone_for_ip(self.ctx, ip),
+            lifecycle_status="discovered",
+            authorized=False,
+        )
+        self.db.add(a)
+        self.assets[ip] = a
+        return a, True
+
+    def service(self, asset: Asset, port: int, protocol: str, create: bool = True) -> Service | None:
+        key = (asset.id, port, protocol)
+        svc = self.services.get(key)
+        if svc is None and create:
+            svc = Service(id=uuid.uuid4(), asset_id=asset.id, port=port, protocol=protocol)
+            self.db.add(svc)
+            self.services[key] = svc
+        return svc
 
 
 def upsert_vulnerability(db: Session, v: NormalizedVuln, cve: str | None) -> Vulnerability:
@@ -71,8 +104,9 @@ def ingest(
 ) -> dict[str, int]:
     now = datetime.now(UTC)
     stats = {"assets_created": 0, "assets_updated": 0, "services": 0, "findings": 0}
+    cache = AssetCache(db, environment_id, [h.ip for h in result.hosts] + [v.target_ip or default_asset_ip or "" for v in result.vulns])
     for h in result.hosts:
-        a, created = get_or_create_asset(db, environment_id, h.ip, h.hostname)
+        a, created = cache.asset(h.ip, h.hostname)
         stats["assets_created" if created else "assets_updated"] += 1
         a.last_seen_at = now
         a.last_assessed_at = now
@@ -81,10 +115,7 @@ def ingest(
         if h.os and not a.operating_system:
             a.operating_system = h.os
         for s in h.services:
-            svc = db.scalar(select(Service).where(Service.asset_id == a.id, Service.port == s.port, Service.protocol == s.protocol))
-            if svc is None:
-                svc = Service(asset_id=a.id, port=s.port, protocol=s.protocol)
-                db.add(svc)
+            svc = cache.service(a, s.port, s.protocol)
             svc.service_name, svc.product, svc.service_version = s.name, s.product, s.version
             svc.cpe, svc.detection_source, svc.last_seen_at = s.cpe, source, now
             stats["services"] += 1
@@ -93,12 +124,11 @@ def ingest(
         ip = v.target_ip or default_asset_ip
         if not ip:
             continue
-        a, created = get_or_create_asset(db, environment_id, ip, v.target_hostname)
+        a, created = cache.asset(ip, v.target_hostname)
         if created:
             stats["assets_created"] += 1
-        svc = None
-        if v.port:
-            svc = db.scalar(select(Service).where(Service.asset_id == a.id, Service.port == v.port, Service.protocol == v.protocol))
+            db.flush()
+        svc = cache.service(a, v.port, v.protocol, create=False) if v.port else None
         for cve in v.cve_ids or [None]:
             vuln = upsert_vulnerability(db, v, cve)
             fp = fingerprint("vuln", a.id, vuln.id, v.port, v.component)

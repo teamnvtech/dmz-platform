@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.helpers import env_filter, log_action, scoped
+from app.api.helpers import env_filter, log_action, scoped, severity_rank
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.deps import Principal, get_environment, require
@@ -227,7 +227,7 @@ def asset_findings(asset_id: uuid.UUID, p: Principal = Depends(require(READ)), d
         db.scalars(
             select(SecurityFinding)
             .where(SecurityFinding.asset_id == a.id)
-            .order_by(SecurityFinding.contextual_risk_score.desc().nulls_last())
+            .order_by(severity_rank(), SecurityFinding.contextual_risk_score.desc().nulls_last())
         )
     )
 

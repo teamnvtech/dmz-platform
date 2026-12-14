@@ -24,6 +24,8 @@ POSTURE_NOTE = (
 )
 SEV_W = {"critical": 10, "high": 5, "medium": 2, "low": 0.5, "info": 0}
 
+SEV_ORDER = ("critical", "high", "medium", "low", "info")
+
 
 def _findings(db: Session, env_ids: list[uuid.UUID], zone_id: uuid.UUID | None = None) -> list[SecurityFinding]:
     stmt = select(SecurityFinding).where(SecurityFinding.environment_id.in_(env_ids))
@@ -74,7 +76,7 @@ def severity(db: Session, env_ids: list[uuid.UUID]) -> dict[str, Any]:
     for f in fs:
         by_type[f.finding_type.value][f.severity.value] += 1
     return {
-        "by_type": {k: dict(v) for k, v in by_type.items()},
+        "by_type": {k: {sv: v[sv] for sv in SEV_ORDER if sv in v} for k, v in by_type.items()},
         "top_recurring": Counter(f.check_id for f in fs if f.check_id).most_common(10),
     }
 

@@ -1,12 +1,13 @@
 import uuid
 from typing import Any, TypeVar
 
+from sqlalchemy import ColumnElement, case
 from sqlalchemy.orm import Session
 
 from app.core.audit import audit
 from app.core.deps import Principal, env_ids_for, get_environment
 from app.core.errors import NotFound
-from app.models.entities import Environment
+from app.models.entities import Environment, SecurityFinding
 
 T = TypeVar("T")
 
@@ -38,3 +39,16 @@ def log_action(db: Session, p: Principal, action: str, resource_type: str, resou
         source_ip=p.source_ip,
         meta=meta,
     )
+
+
+SEVERITY_ORDER = ["critical", "high", "medium", "low", "info"]
+
+
+def severity_rank() -> ColumnElement[int]:
+    """Sort key for findings: critical, high, medium, low, info. Severity is stored
+    as text, so ordering by the column itself would be alphabetical."""
+    return case({s: i for i, s in enumerate(SEVERITY_ORDER)}, value=SecurityFinding.severity, else_=len(SEVERITY_ORDER))
+
+
+def by_severity(counts: dict[str, int]) -> dict[str, int]:
+    return {s: counts[s] for s in SEVERITY_ORDER if s in counts}

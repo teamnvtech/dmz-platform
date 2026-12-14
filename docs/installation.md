@@ -53,3 +53,18 @@ git pull && docker compose up -d --build
 
 Migrations run automatically. Read `CHANGELOG.md` first; back up the database before
 upgrading across minor versions.
+
+## Load testing
+
+`lab/loadtest.py` measures how an installation copes with a large estate. It never scans
+anything: it generates scanner output for a private range and imports it through the same
+parser, scope filter and ingest code that a live scan uses.
+
+```bash
+python3 lab/loadtest.py generate --out loadtest-data          # 65,535 assets in 10.50.0.0/16, about 50 MB
+python3 lab/loadtest.py run --dir loadtest-data --email admin@example.com --password '...'
+python3 lab/loadtest.py cleanup --email admin@example.com --password '...'   # removes the "Load Test" environment
+```
+
+`generate` also writes `assets.csv` (every generated asset) and `run` writes `results.json`
+with the time of each step.

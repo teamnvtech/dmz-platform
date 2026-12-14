@@ -142,6 +142,17 @@ def test_scope_approval_and_discovery_job(client, admin_headers, lab_env, tmp_pa
     j = client.get(f"{API}/discovery/jobs/{r.json()['id']}", headers=admin_headers).json()
     assert j["status"] == "completed", j
     assert "Discarded 1 hosts" in " ".join(j["result_summary"]["warnings"])  # out-of-scope host from scanner output dropped
+    # ranges and lists are accepted; a request larger than one job is split, never widened
+    r = client.post(f"{API}/discovery/jobs", json={**job, "targets": ["172.20.16.0-172.20.47.255, 10.20.0.5-9"]}, headers=admin_headers)
+    assert r.status_code == 202, r.text
+    assert r.json()["configuration"]["batch"]["count"] == 3
+    jobs = client.get(f"{API}/discovery/jobs", params={"environment_id": lab_env["id"], "limit": 50}, headers=admin_headers).json()["items"]
+    batch = [x for x in jobs if x["configuration"].get("batch", {}).get("id") == r.json()["configuration"]["batch"]["id"]]
+    assert sorted(t for x in batch for t in x["targets"])[:2] == ["10.20.0.5/32", "10.20.0.6/31"] and len(batch) == 3
+    crossing = client.post(f"{API}/discovery/jobs", json={**job, "targets": ["172.20.255.250-172.21.0.5"]}, headers=admin_headers)
+    assert crossing.status_code == 422 and crossing.json()["error"]["code"] == "scope_violation"
+    whole = client.post(f"{API}/discovery/jobs", json={**job, "targets": [], "whole_scope": True}, headers=admin_headers)
+    assert whole.status_code == 202 and whole.json()["configuration"]["batch"]["count"] == 17
     assets = client.get(f"{API}/assets", params={"environment_id": lab_env["id"], "q": "dmz-web-01"}, headers=admin_headers).json()
     web = assets["items"][0]
     assert web["authorized"] is False and web["lifecycle_status"] == "discovered"  # discovered != authorized
@@ -302,3 +313,28 @@ def test_malicious_upload_rejected(client, admin_headers, lab_env):
         ).status_code
         == 400
     )
+
+
+def test_findings_sorted_by_severity_hierarchy(client, admin_headers, lab_env):
+    """Severity is stored as text; sorting must follow critical > high > medium > low > info."""
+    from app.core.db import SessionLocal
+    from app.models.entities import FindingType, SecurityFinding, Severity
+
+    with SessionLocal() as db:
+        for sev in ("low", "info", "critical", "medium", "high"):
+            db.add(
+                SecurityFinding(
+                    environment_id=uuid.UUID(lab_env["id"]),
+                    finding_type=FindingType.CONFIGURATION,
+                    title=f"order check {sev}",
+                    severity=Severity(sev),
+                    fingerprint=f"order-check-{sev}",
+                )
+            )
+        db.commit()
+    r = client.get(
+        f"{API}/findings",
+        params={"environment_id": lab_env["id"], "sort": "severity", "q": "order check", "limit": 50},
+        headers=admin_headers,
+    )
+    assert [f["severity"] for f in r.json()["items"]] == ["critical", "high", "medium", "low", "info"]

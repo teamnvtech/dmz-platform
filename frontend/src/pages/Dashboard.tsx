@@ -4,7 +4,7 @@ import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieCh
 import { api } from "../api/client";
 import type { Finding, Page, Summary, Zone } from "../api/types";
 import { useEnv } from "../components/env";
-import { Button, Card, PageHeader, Select, SEV_COLOR, SeverityBadge, Stat } from "../components/ui";
+import { Button, Card, PageHeader, Select, SEV_COLOR, SEV_ORDER, SeverityBadge, Stat } from "../components/ui";
 import { useState } from "react";
 
 export default function Dashboard() {
@@ -23,7 +23,7 @@ export default function Dashboard() {
   if (!envId) return <Card><p>Create an environment under <Link className="text-cyan-500" to="/admin">Administration</Link> to get started.</p></Card>;
   const s = summary.data;
   const vulnPie = s ? (["critical", "high", "medium", "low"] as const).map((k) => ({ name: k, value: s[k] })) : [];
-  const fwDist = Object.entries(sev.data?.by_type.firewall ?? {}).map(([k, v]) => ({ name: k, value: v }));
+  const fwDist = SEV_ORDER.filter((k) => sev.data?.by_type.firewall?.[k] !== undefined).map((k) => ({ name: k, value: sev.data?.by_type.firewall?.[k] ?? 0 }));
   const exportJson = () => {
     const blob = new Blob([JSON.stringify({ summary: s, severity: sev.data, exposure: exposure.data, trends: trends.data }, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
