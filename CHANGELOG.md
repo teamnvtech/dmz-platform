@@ -6,21 +6,6 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Added
-- Range simulator for the load-test estate (`lab/docker-compose.loadtest.yml`,
-  `lab/rangesim/`): an internal Docker network for `10.50.0.0/16` where one container answers
-  for every address with per-host open and closed ports, so real discovery scans of 65,000+
-  hosts stay on the machine. `lab/loadtest.py scope` creates and approves the matching scope.
-- Exposure paths that are the same problem on many assets (same entry zone and rule, same
-  vulnerability, same onward reach) are grouped into one scenario that lists the affected
-  assets.
-- Discovery profile `quick` (top 100 TCP ports, no version detection) for very large ranges.
-
-### Fixed
-- Host firewall rules for traffic to the host itself (iptables `INPUT`, nftables input hook)
-  were treated as transit rules, which made unrelated assets appear to reach sensitive zones.
-- The exposure path list showed paths that a later analysis had already resolved.
-
 ## [0.2.0] - 2026-12-14
 
 ### Security
@@ -40,6 +25,14 @@ All notable changes to this project are documented here. The format follows
   longer stall every other request.
 
 ### Added
+- Range simulator for the load-test estate (`lab/docker-compose.loadtest.yml`,
+  `lab/rangesim/`): an internal Docker network for `10.50.0.0/16` where one container answers
+  for every address with per-host open and closed ports, so real discovery scans of 65,000+
+  hosts stay on the machine. `lab/loadtest.py scope` creates and approves the matching scope.
+- Exposure paths that are the same problem on many assets (same entry zone and rule, same
+  vulnerability, same onward reach) are grouped into one scenario that lists the affected
+  assets.
+- Discovery profile `quick` (top 100 TCP ports, no version detection) for very large ranges.
 - Same-zone lateral movement: assets in one zone can reach each other without crossing the
   firewall, so attack paths now include pivots inside a zone as low-confidence `inferred` hops.
 - `dmzctl analyze --format sarif` for GitHub code scanning and other SARIF viewers.
@@ -81,6 +74,9 @@ All notable changes to this project are documented here. The format follows
 - The topology view draws the most exposed assets per zone and shows a count of the rest.
 
 ### Fixed
+- Host firewall rules for traffic to the host itself (iptables `INPUT`, nftables input hook)
+  were treated as transit rules, which made unrelated assets appear to reach sensitive zones.
+- The exposure path list showed paths that a later analysis had already resolved.
 - Findings sort by severity in the order critical, high, medium, low, info (was alphabetical)
   in the findings list, firewall findings, segmentation findings, asset findings and the
   dashboard chart.
