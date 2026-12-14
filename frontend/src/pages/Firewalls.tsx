@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 import { canWrite } from "../api/rbac";
@@ -16,6 +17,8 @@ export default function Firewalls() {
   const [form, setForm] = useState({ hostname: "", vendor: "cisco_asa" });
   // Same query key as the header, so this is served from cache.
   const me = useQuery({ queryKey: ["me"], queryFn: () => api.get<{ user: User; organization: Organization }>("/auth/me") });
+  const writable = canWrite(me.data?.user.role);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
   const fwId = selected ?? fws.data?.[0]?.id ?? null;
   const create = useMutation({ mutationFn: () => api.post<Firewall>("/firewalls", { ...form, environment_id: envId }), onSuccess: (f) => { setSelected(f.id); void qc.invalidateQueries({ queryKey: ["firewalls"] }); } });
   return (
@@ -26,9 +29,11 @@ export default function Firewalls() {
           <Card title="Firewalls">
             <ul className="space-y-1">
               {fws.data?.map((f) => (
-                <li key={f.id}><button onClick={() => setSelected(f.id)} className={`w-full rounded px-2 py-1.5 text-left text-sm ${fwId === f.id ? "bg-cyan-500/10 text-cyan-500" : "hover:bg-slate-100 dark:hover:bg-navy-800"}`}>
+                <li key={f.id} className="flex items-center gap-1"><button onClick={() => setSelected(f.id)} className={`min-w-0 flex-1 rounded px-2 py-1.5 text-left text-sm ${fwId === f.id ? "bg-cyan-500/10 text-cyan-500" : "hover:bg-slate-100 dark:hover:bg-navy-800"}`}>
                   {f.hostname} <span className="text-xs text-slate-500">{f.vendor} · v{f.configuration_version}</span>
-                </button></li>
+                </button>
+                {writable && <button aria-label={`Delete ${f.hostname}`} title="Delete firewall" onClick={() => { setSelected(f.id); setConfirmId(f.id); }}
+                  className="rounded p-1.5 text-slate-400 hover:bg-red-500/10 hover:text-red-500"><Trash2 className="h-4 w-4" /></button>}</li>
               ))}
             </ul>
           </Card>
@@ -41,15 +46,16 @@ export default function Firewalls() {
             </div>
           </Card>
         </div>
-        <div className="min-w-0 xl:col-span-3">{fwId ? <FirewallDetail key={fwId} id={fwId} canDelete={canWrite(me.data?.user.role)} onDeleted={() => { setSelected(null); void qc.invalidateQueries({ queryKey: ["firewalls"] }); }} /> : <Card><p className="text-sm text-slate-500">Register a firewall and upload its configuration export.</p></Card>}</div>
+        <div className="min-w-0 xl:col-span-3">{fwId ? <FirewallDetail key={fwId} id={fwId} canDelete={writable} confirming={confirmId === fwId} setConfirming={(on) => setConfirmId(on ? fwId : null)} onDeleted={() => { setSelected(null); setConfirmId(null); void qc.invalidateQueries({ queryKey: ["firewalls"] }); }} /> : <Card><p className="text-sm text-slate-500">Register a firewall and upload its configuration export.</p></Card>}</div>
       </div>
     </>
   );
 }
 
-export function FirewallDetail({ id, canDelete, onDeleted }: { id: string; canDelete: boolean; onDeleted: () => void }) {
+export function FirewallDetail({ id, canDelete, confirming: confirmDelete, setConfirming: setConfirmDelete, onDeleted }: {
+  id: string; canDelete: boolean; confirming: boolean; setConfirming: (on: boolean) => void; onDeleted: () => void;
+}) {
   const qc = useQueryClient();
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const del = useMutation({ mutationFn: () => api.del(`/firewalls/${id}`), onSuccess: onDeleted });
   const fw = useQuery({ queryKey: ["firewall", id], queryFn: () => api.get<Firewall>(`/firewalls/${id}`) });
   const rules = useQuery({ queryKey: ["rules", id], queryFn: () => api.get<Rule[]>(`/firewalls/${id}/rules`) });
@@ -75,7 +81,7 @@ export function FirewallDetail({ id, canDelete, onDeleted }: { id: string; canDe
           <input type="file" hidden onChange={(e) => e.target.files?.[0] && upload.mutate(e.target.files[0])} /></label>
         {canDelete && <Button variant="danger" onClick={() => setConfirmDelete(true)}>Delete firewall</Button>}</>}>
       {canDelete && confirmDelete && (
-        <div role="alertdialog" aria-label="Confirm firewall deletion" className="mb-3 rounded-md border border-red-500/50 bg-red-500/10 p-3 text-sm">
+        <div role="alertdialog" ref={(el) => el?.scrollIntoView?.({ block: "nearest", behavior: "smooth" })} aria-label="Confirm firewall deletion" className="mb-3 rounded-md border border-red-500/50 bg-red-500/10 p-3 text-sm">
           <p>Delete <strong>{fw.data?.hostname}</strong>? This removes its stored configurations, {rules.data?.length ?? 0} rules, its findings and its live connection settings. It cannot be undone, and the deletion is recorded in the audit log.</p>
           <div className="mt-2 flex gap-2">
             <Button variant="danger" onClick={() => del.mutate()} disabled={del.isPending}>{del.isPending ? "Deleting…" : "Yes, delete it"}</Button>
