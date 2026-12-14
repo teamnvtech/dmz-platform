@@ -338,3 +338,47 @@ def test_findings_sorted_by_severity_hierarchy(client, admin_headers, lab_env):
         headers=admin_headers,
     )
     assert [f["severity"] for f in r.json()["items"]] == ["critical", "high", "medium", "low", "info"]
+
+
+def test_analysis_is_repeatable(client, admin_headers, lab_env):
+    """Exposure derived by one run must not be an input to the next run."""
+    fw = client.post(
+        f"{API}/firewalls",
+        json={"environment_id": lab_env["id"], "hostname": "repeat-fw", "vendor": "iptables"},
+        headers=admin_headers,
+    )
+    assert fw.status_code == 201, fw.text
+    rules = (
+        "*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n"
+        "-A FORWARD -i wan -d 172.20.10.0/24 -p tcp --dport 443 -j ACCEPT\nCOMMIT\n"
+    )
+    from app.core.db import SessionLocal
+    from app.models.entities import Service
+
+    mine: list[str] = []
+    for ip in ("172.20.10.201", "172.20.10.202"):
+        a = client.post(
+            f"{API}/assets", json={"environment_id": lab_env["id"], "ip_address": ip, "hostname": f"rep-{ip[-3:]}"}, headers=admin_headers
+        )
+        assert a.status_code == 201, a.text
+        mine.append(f"asset:{a.json()['id']}")
+        with SessionLocal() as db:
+            db.add(Service(asset_id=uuid.UUID(a.json()["id"]), protocol="tcp", port=443, service_name="https"))
+            db.commit()
+    up = client.post(f"{API}/firewalls/{fw.json()['id']}/configurations", files={"file": ("r.rules", rules)}, headers=admin_headers)
+    assert up.status_code in (200, 201), up.text
+    runs = [client.post(f"{API}/analysis/run", json={"environment_id": lab_env["id"]}, headers=admin_headers).json() for _ in range(3)]
+    assert runs[0] == runs[1] == runs[2], runs
+    graph = client.get(
+        f"{API}/topology", params={"environment_id": lab_env["id"], "max_assets_per_zone": 500}, headers=admin_headers
+    ).json()["graph"]
+    entry = [e for e in graph["edges"] if e["source"] == "internet" and e["target"] in mine]
+    # one configured edge per exposed asset; the derived flag must not add a second, "documented" one
+    assert sorted(e["evidence_type"] for e in entry) == ["configured", "configured"], entry
+    # bulk delete removes only the addresses inside the range
+    out = client.post(
+        f"{API}/assets/bulk-delete", json={"environment_id": lab_env["id"], "cidr": "172.20.10.202/32"}, headers=admin_headers
+    )
+    assert out.status_code == 200 and out.json()["deleted"] == 1
+    left = client.get(f"{API}/assets", params={"environment_id": lab_env["id"], "q": "rep-"}, headers=admin_headers).json()
+    assert [x["ip_address"] for x in left["items"]] == ["172.20.10.201"]

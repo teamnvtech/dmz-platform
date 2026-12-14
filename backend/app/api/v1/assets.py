@@ -1,10 +1,11 @@
 import csv
 import io
+import ipaddress
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, Query, UploadFile
 from fastapi.responses import Response
-from sqlalchemy import cast, or_, select
+from sqlalchemy import cast, delete, or_, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -199,11 +200,42 @@ def update_asset(asset_id: uuid.UUID, body: AssetUpdate, p: Principal = Depends(
         scoped(db, p, NetworkZone, changes["network_zone_id"], "Zone")
     if changes.get("authorized") and a.lifecycle_status == "discovered" and "lifecycle_status" not in changes:
         changes["lifecycle_status"] = "confirmed"
+    if "internet_exposed" in changes:
+        a.exposure_derived = False  # a person's statement replaces the derived value
     for k, v in changes.items():
         setattr(a, k, v)
     log_action(db, p, "asset.update", "asset", a.id, fields=sorted(changes))
     db.commit()
     return a
+
+
+@router.post("/assets/bulk-delete")
+def bulk_delete_assets(
+    environment_id: uuid.UUID = Body(...),
+    cidr: str = Body(...),
+    p: Principal = Depends(require(WRITE)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Delete every asset of one environment whose address is inside `cidr`,
+    with its services and findings. Used to remove imported or test data."""
+    get_environment(db, p, environment_id)
+    try:
+        net = ipaddress.ip_network(cidr.strip(), strict=False)
+    except ValueError as exc:
+        raise DomainError(f"Invalid network: {cidr!r}") from exc
+    ids = []
+    for asset_id, ip in db.execute(select(Asset.id, Asset.ip_address).where(Asset.environment_id == environment_id)):
+        try:
+            addr = ipaddress.ip_address(ip)
+        except ValueError:
+            continue
+        if addr.version == net.version and addr in net:
+            ids.append(asset_id)
+    for i in range(0, len(ids), 5000):
+        db.execute(delete(Asset).where(Asset.id.in_(ids[i : i + 5000])))
+    log_action(db, p, "asset.bulk_delete", "environment", environment_id, cidr=str(net), deleted=len(ids))
+    db.commit()
+    return {"deleted": len(ids), "cidr": str(net)}
 
 
 @router.delete("/assets/{asset_id}", status_code=204)

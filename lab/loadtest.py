@@ -162,8 +162,8 @@ def login(a: argparse.Namespace) -> Api:
     return api
 
 
-def find_env(api: Api) -> dict | None:
-    return next((e for e in api.json("GET", "/environments") if e["name"] == ENV_NAME), None)  # type: ignore[union-attr]
+def find_env(api: Api, name: str = ENV_NAME) -> dict | None:
+    return next((e for e in api.json("GET", "/environments") if e["name"] == name), None)  # type: ignore[union-attr]
 
 
 def run(a: argparse.Namespace) -> int:
@@ -171,10 +171,20 @@ def run(a: argparse.Namespace) -> int:
     man = json.loads((d / "manifest.json").read_text())
     api = login(a)
     creds = {"email": a.email, "password": a.password}
-    env = find_env(api) or api.json("POST", "/environments", {"name": ENV_NAME, "environment_type": "lab", "description": f"Synthetic load test, {man['assets']:,} assets"})
+    env = find_env(api, a.environment)
+    if env is None:
+        if a.environment != ENV_NAME:
+            sys.exit(f'Environment "{a.environment}" does not exist; create it first (lab/seed.py creates "DMZ Lab")')
+        env = api.json("POST", "/environments", {"name": ENV_NAME, "environment_type": "lab", "description": f"Synthetic load test, {man['assets']:,} assets"})
     env_id = env["id"]  # type: ignore[index]
-    zones = [{"name": "LT Internet", "zone_type": "internet", "cidrs": [], "aliases": ["wan"], "trust_level": 0}] + [
-        {"name": n, "zone_type": t, "cidrs": man["zones"][n], "aliases": [n.split()[1].lower()], "trust_level": tr} for n, t, _, tr in ZONES]
+    # Reuse the environment's Internet zone when it has one (e.g. the DMZ Lab), otherwise add one.
+    internet = next((z for z in api.json("GET", f"/zones?environment_id={env_id}") if z["zone_type"] == "internet"), None)  # type: ignore[union-attr]
+    wan = "wan"
+    zones = [{"name": n, "zone_type": t, "cidrs": man["zones"][n], "aliases": [f"lt-{n.split()[1].lower()}"], "trust_level": tr} for n, t, _, tr in ZONES]
+    if internet is None:
+        zones.insert(0, {"name": "LT Internet", "zone_type": "internet", "cidrs": [], "aliases": [wan], "trust_level": 0})
+    elif internet.get("firewall_aliases"):
+        wan = internet["firewall_aliases"][0]
     api.json("POST", "/topology/import", {"environment_id": env_id, "zones": zones})
     net = ipaddress.ip_network(man["cidr"])
     ext, app, corp, dbz = (man["zones"][n][0] for n, *_ in ZONES)
@@ -183,7 +193,7 @@ def run(a: argparse.Namespace) -> int:
 :FORWARD DROP [0:0]
 :OUTPUT ACCEPT [0:0]
 -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
--A FORWARD -i wan -d {ext} -p tcp -m multiport --dports 80,443,8080 -m comment --comment "public web" -j ACCEPT
+-A FORWARD -i {wan} -d {ext} -p tcp -m multiport --dports 80,443,8080 -m comment --comment "public web" -j ACCEPT
 -A FORWARD -s {ext} -d {app} -p tcp -m multiport --dports 8443,8080 -m comment --comment "web to app" -j ACCEPT
 -A FORWARD -s {app} -d {dbz} -p tcp -m multiport --dports 5432,3306,1433 -m comment --comment "app to db" -j ACCEPT
 -A FORWARD -s {corp} -d {net} -j ACCEPT
@@ -228,10 +238,26 @@ COMMIT
 
 def cleanup(a: argparse.Namespace) -> int:
     api = login(a)
-    env = find_env(api)
-    if env:
+    env = find_env(api, a.environment)
+    if env is None:
+        print(f'No "{a.environment}" environment; nothing to remove')
+        return 0
+    if a.environment == ENV_NAME:
         api.json("DELETE", f"/environments/{env['id']}")
         print("deleted the Load Test environment and everything in it")
+        return 0
+    # Shared environment: remove only what the load test added.
+    env_id = env["id"]
+    out = api.json("POST", "/assets/bulk-delete", {"environment_id": env_id, "cidr": a.cidr})
+    for fw in api.json("GET", f"/firewalls?environment_id={env_id}"):  # type: ignore[union-attr]
+        if fw["hostname"] == "lt-core-fw":
+            api.json("DELETE", f"/firewalls/{fw['id']}")
+    names = {n for n, *_ in ZONES} | {"LT Internet"}
+    for z in api.json("GET", f"/zones?environment_id={env_id}"):  # type: ignore[union-attr]
+        if z["name"] in names:
+            api.json("DELETE", f"/zones/{z['id']}")
+    api.json("POST", "/analysis/run", {"environment_id": env_id})
+    print(f'removed {out["deleted"]:,} load-test assets in {a.cidr}, the lt-core-fw firewall and the LT zones from "{a.environment}"')  # type: ignore[index]
     return 0
 
 
@@ -250,6 +276,9 @@ def main() -> int:
         r.add_argument("--url", default="http://localhost:8080")
         r.add_argument("--email", required=True)
         r.add_argument("--password", required=True)
+        r.add_argument("--environment", default=ENV_NAME, help='environment to load into; default is a separate "Load Test" environment')
+        if name == "cleanup":
+            r.add_argument("--cidr", default="10.50.0.0/16", help="range to remove when cleaning a shared environment")
         if name == "run":
             r.add_argument("--dir", default="loadtest-data")
     a = ap.parse_args()

@@ -66,5 +66,8 @@ python3 lab/loadtest.py run --dir loadtest-data --email admin@example.com --pass
 python3 lab/loadtest.py cleanup --email admin@example.com --password '...'   # removes the "Load Test" environment
 ```
 
+Add `--environment "DMZ Lab"` to `run` and `cleanup` to load into (and later remove from) an
+existing environment instead of a separate "Load Test" one.
+
 `generate` also writes `assets.csv` (every generated asset) and `run` writes `results.json`
 with the time of each step.

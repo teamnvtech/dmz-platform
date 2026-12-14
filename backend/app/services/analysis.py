@@ -7,7 +7,7 @@ import ipaddress
 import uuid
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
 from app.models.entities import (
@@ -74,6 +74,11 @@ def _flows_for_env(db: Session, environment_id: uuid.UUID) -> tuple[list[Any], l
 
 
 def run_environment_analysis(db: Session, environment_id: uuid.UUID) -> dict[str, Any]:
+    # One analysis per environment at a time: a second caller waits for the first
+    # to commit, then recomputes on top of its results instead of colliding with it.
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": f"analysis:{environment_id}"})
+        db.expire_all()
     ctx, zones = zone_context(db, environment_id)
     seg = SegmentationEngine(ctx.zones, zone_policies(db, environment_id, zones))
     per_device, flows, nats, _ = _flows_for_env(db, environment_id)
@@ -168,7 +173,7 @@ def run_environment_analysis(db: Session, environment_id: uuid.UUID) -> dict[str
                 z.name if z else None,
                 z.zone_type.value if z else None,
                 a.business_criticality,
-                a.internet_exposed,
+                a.internet_exposed and not a.exposure_derived,
                 services.get(a.id, []),
                 [t.split(":", 1)[1] for t in a.tags if t.startswith("compensating:")],
             )
@@ -209,7 +214,9 @@ def run_environment_analysis(db: Session, environment_id: uuid.UUID) -> dict[str
         exposed = {n.split(":", 1)[1] for n in engine.graph.successors("internet") if str(n).startswith("asset:")}
         for a in assets:
             if str(a.id) in exposed and not a.internet_exposed:
-                a.internet_exposed = True
+                a.internet_exposed = a.exposure_derived = True
+            elif a.exposure_derived and str(a.id) not in exposed:
+                a.internet_exposed = a.exposure_derived = False
     for fid, (sc, factors) in engine.contextual_scores().items():
         vfindings[fid].contextual_risk_score = sc
         vfindings[fid].risk_factors = factors
@@ -272,7 +279,7 @@ def risk_graph(db: Session, environment_id: uuid.UUID) -> dict[str, Any]:
             zones[a.network_zone_id].name if a.network_zone_id in zones else None,
             zones[a.network_zone_id].zone_type.value if a.network_zone_id in zones else None,
             a.business_criticality,
-            a.internet_exposed,
+            a.internet_exposed and not a.exposure_derived,
             svc.get(a.id, []),
         )
         for a in assets
