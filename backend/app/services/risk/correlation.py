@@ -105,6 +105,7 @@ class Scenario:
 
 
 PRUNE_ABOVE_ASSETS = 2000
+PRUNED_LATERAL_PER_ZONE = 15  # lateral-movement candidates kept per zone in large environments
 
 
 class CorrelationEngine:
@@ -187,10 +188,19 @@ class CorrelationEngine:
                 g.add_node(f"zone:{z}", kind="zone", label=z, zone_type=t)
         everyone = list(self.assets.values())
         if self.pruned:
-            hot = {aid for aid, vs in self.vulns.items() if any(SEV_RANK.get(v.severity, 0) >= 2 for v in vs)}
-            movers = [a for a in everyone if a.id in hot]
+            # Lateral movement is modelled between the most severe exploitable assets of each
+            # zone; all-pairs edges between every vulnerable asset grow quadratically.
+            ranked: dict[str | None, list[tuple[tuple, AssetCtx]]] = {}
+            for a in everyone:
+                worst = max((SEV_RANK.get(v.severity, 0) for v in self.vulns.get(a.id, [])), default=0)
+                if worst >= 2:
+                    kev = any(v.kev for v in self.vulns[a.id])
+                    ranked.setdefault(a.zone, []).append(((-worst, not kev, -a.criticality, a.ip), a))
+            movers = [a for group in ranked.values() for _, a in sorted(group, key=lambda t: t[0])[:PRUNED_LATERAL_PER_ZONE]]
+            hot = {a.id for a in movers}
+            reachers = [a for group in ranked.values() for _, a in group]  # every exploitable asset can still reach a zone
         else:
-            hot, movers = None, everyone
+            hot, movers, reachers = None, everyone, everyone
         for f in self.flows:
             entry = self._src_is_internet(f)
             srcs = [a for a in movers if self._src_matches(f, a)]
@@ -214,8 +224,9 @@ class CorrelationEngine:
                 for src in srcs:
                     if src.id != dst.id and src.zone != dst.zone:
                         g.add_edge(f"asset:{src.id}", f"asset:{dst.id}", **attrs)
+            zone_srcs = srcs if reachers is movers else [a for a in reachers if self._src_matches(f, a)]
             for z in self._sensitive_dst_zones(f):
-                for src in srcs:
+                for src in zone_srcs:
                     if src.zone != z:
                         g.add_edge(
                             f"asset:{src.id}",

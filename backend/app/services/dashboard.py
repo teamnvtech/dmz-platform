@@ -86,7 +86,9 @@ def trends(db: Session, env_ids: list[uuid.UUID], days: int = 90) -> list[dict[s
     fs = {f.id: f for f in _findings(db, env_ids)}
     hist = list(
         db.scalars(
-            select(FindingStatusHistory).where(FindingStatusHistory.finding_id.in_(list(fs)), FindingStatusHistory.changed_at >= start)
+            select(FindingStatusHistory)
+            .join(SecurityFinding, FindingStatusHistory.finding_id == SecurityFinding.id)
+            .where(SecurityFinding.environment_id.in_(env_ids), FindingStatusHistory.changed_at >= start)
         )
     )
     opened: Counter[date] = Counter()
@@ -138,7 +140,9 @@ def exposure(db: Session, env_ids: list[uuid.UUID]) -> list[dict[str, Any]]:
 def remediation(db: Session, env_ids: list[uuid.UUID]) -> dict[str, Any]:
     fs = _findings(db, env_ids)
     ids = [f.id for f in fs]
-    tasks = list(db.scalars(select(RemediationTask).where(RemediationTask.finding_id.in_(ids)))) if ids else []
+    tasks = (
+        list(db.scalars(select(RemediationTask).join(SecurityFinding).where(SecurityFinding.environment_id.in_(env_ids)))) if ids else []
+    )
     today = date.today()
     resolved = [f for f in fs if f.resolved_at]
     mttr = (sum((f.resolved_at - f.first_detected_at).total_seconds() for f in resolved) / len(resolved) / 86400) if resolved else None

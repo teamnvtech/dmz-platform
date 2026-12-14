@@ -231,9 +231,10 @@ COMMIT
                "assets_per_second": round(man["assets"] / ingest_s) if ingest_s else None, "failed_steps": [r["step"] for r in results if not r["ok"]],
                "steps": results, "report_id": (rep or {}).get("id")}  # type: ignore[union-attr]
     (d / "results.json").write_text(json.dumps(summary, indent=2))
-    print(f"\nstored {stored:,} of {man['assets']:,} assets; ingest {ingest_s:.0f}s ({summary['assets_per_second']} assets/s); "
+    shared = a.environment != ENV_NAME
+    print(f"\n{'environment now holds' if shared else 'stored'} {stored:,} {'assets, load test generated' if shared else 'of'} {man['assets']:,}{'' if shared else ' assets'}; ingest {ingest_s:.0f}s ({summary['assets_per_second']} assets/s); "
           f"{len(summary['failed_steps'])} failed steps. Results: {d / 'results.json'}")
-    return 1 if summary["failed_steps"] or stored != man["assets"] else 0
+    return 1 if summary["failed_steps"] or (stored < man["assets"] if shared else stored != man["assets"]) else 0
 
 
 def cleanup(a: argparse.Namespace) -> int:

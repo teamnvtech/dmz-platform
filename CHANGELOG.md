@@ -36,6 +36,9 @@ All notable changes to this project are documented here. The format follows
 - Findings sort by severity in the order critical, high, medium, low, info (was alphabetical)
   in the findings list, firewall findings, segmentation findings, asset findings and the
   dashboard chart.
+- Analysis no longer fails above 65,535 assets in one environment (PostgreSQL bind-parameter
+  limit) and stays bounded when a large estate shares an environment with permissive firewall
+  rules: lateral movement is modelled between the 15 most severe exploitable assets per zone.
 - Two analysis runs for the same environment no longer collide (per-environment lock).
 - Repeated analysis runs give the same result: exposure derived by one run is no longer an
   input to the next, and is cleared when the policy stops exposing the asset.
