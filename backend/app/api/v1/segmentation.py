@@ -205,17 +205,21 @@ def del_conn(rel_id: uuid.UUID, p: Principal = Depends(require(WRITE)), db: Sess
 
 
 @router.get("/segmentation/findings", response_model=list[FindingOut])
-def seg_findings(environment_id: uuid.UUID | None = None, p: Principal = Depends(require(READ)), db: Session = Depends(get_db)) -> list:
-    return list(
-        db.scalars(
-            select(SecurityFinding)
-            .where(
-                SecurityFinding.environment_id.in_(env_filter(db, p, environment_id)),
-                SecurityFinding.finding_type == FindingType.SEGMENTATION,
-            )
-            .order_by(severity_rank(), SecurityFinding.title)
-        )
+def seg_findings(
+    environment_id: uuid.UUID | None = None,
+    include_closed: bool = False,
+    p: Principal = Depends(require(READ)),
+    db: Session = Depends(get_db),
+) -> list:
+    """Current segmentation findings. Ones a later analysis resolved, or a person closed,
+    are only returned with include_closed=true."""
+    stmt = select(SecurityFinding).where(
+        SecurityFinding.environment_id.in_(env_filter(db, p, environment_id)),
+        SecurityFinding.finding_type == FindingType.SEGMENTATION,
     )
+    if not include_closed:
+        stmt = stmt.where(SecurityFinding.status.not_in(["resolved", "mitigated", "false_positive", "accepted_risk"]))
+    return list(db.scalars(stmt.order_by(severity_rank(), SecurityFinding.title)))
 
 
 @router.post("/analysis/run")

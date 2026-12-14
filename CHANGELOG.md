@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- The segmentation findings list showed findings that a later analysis had already resolved.
+
 ### Added
 - Cancel discovery from the UI: a Cancel button on each pending or running job and a
   "Cancel request" button for every job of a split request, both with confirmation.
