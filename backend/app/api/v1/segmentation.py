@@ -228,17 +228,21 @@ def run(environment_id: uuid.UUID = Body(..., embed=True), p: Principal = Depend
 
 
 @router.get("/risk/scenarios", response_model=list[FindingOut])
-def scenarios(environment_id: uuid.UUID | None = None, p: Principal = Depends(require(READ)), db: Session = Depends(get_db)) -> list:
-    return list(
-        db.scalars(
-            select(SecurityFinding)
-            .where(
-                SecurityFinding.environment_id.in_(env_filter(db, p, environment_id)),
-                SecurityFinding.finding_type == FindingType.EXPOSURE_SCENARIO,
-            )
-            .order_by(SecurityFinding.contextual_risk_score.desc().nulls_last())
-        )
+def scenarios(
+    environment_id: uuid.UUID | None = None,
+    include_closed: bool = False,
+    p: Principal = Depends(require(READ)),
+    db: Session = Depends(get_db),
+) -> list:
+    """Current exposure paths, highest risk first. Paths that no longer exist (resolved by a
+    later analysis) or were closed by a person are only returned with include_closed=true."""
+    stmt = select(SecurityFinding).where(
+        SecurityFinding.environment_id.in_(env_filter(db, p, environment_id)),
+        SecurityFinding.finding_type == FindingType.EXPOSURE_SCENARIO,
     )
+    if not include_closed:
+        stmt = stmt.where(SecurityFinding.status.not_in(["resolved", "mitigated", "false_positive", "accepted_risk"]))
+    return list(db.scalars(stmt.order_by(SecurityFinding.contextual_risk_score.desc().nulls_last(), SecurityFinding.title)))
 
 
 @router.get("/risk/graph")

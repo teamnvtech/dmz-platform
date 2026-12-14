@@ -412,3 +412,65 @@ def test_firewall_delete_cascades_and_needs_write(client, admin_headers):
         assert db.query(SecurityFinding).filter(SecurityFinding.firewall_device_id == uuid.UUID(fw["id"])).count() == 0
     logs = client.get(f"{API}/audit-logs", params={"limit": 500}, headers=admin_headers).json()["items"]
     assert any(e["action"] == "firewall.delete" for e in logs)
+
+
+def test_identical_exposure_paths_are_grouped_and_host_rules_are_not_transit(client, admin_headers):
+    """Many assets with the same entry rule, vulnerability and onward reach are one scenario.
+    A host firewall's INPUT rule must not make other hosts 'reach' sensitive zones."""
+    import json as _json
+
+    from app.core.db import SessionLocal
+    from app.models.entities import FindingType, SecurityFinding, Service, Severity
+
+    env = client.post(f"{API}/environments", json={"name": f"group-{uuid.uuid4().hex[:6]}"}, headers=admin_headers).json()
+    zones = [
+        {"name": "Internet", "zone_type": "internet", "cidrs": [], "aliases": ["wan"], "trust_level": 0},
+        {"name": "Web", "zone_type": "external_dmz", "cidrs": ["172.30.1.0/24"], "aliases": ["dmz"], "trust_level": 30},
+        {"name": "DB", "zone_type": "database", "cidrs": ["172.30.9.0/24"], "aliases": ["db"], "trust_level": 90},
+    ]
+    assert (
+        client.post(f"{API}/topology/import", json={"environment_id": env["id"], "zones": zones}, headers=admin_headers).status_code == 200
+    )
+    ids = []
+    for n in range(10, 16):
+        a = client.post(
+            f"{API}/assets", json={"environment_id": env["id"], "ip_address": f"172.30.1.{n}", "hostname": f"w{n}"}, headers=admin_headers
+        )
+        assert a.status_code == 201, a.text
+        ids.append(a.json()["id"])
+    with SessionLocal() as db:
+        for i, aid in enumerate(ids):
+            db.add(Service(asset_id=uuid.UUID(aid), protocol="tcp", port=443, service_name="https"))
+            db.add(
+                SecurityFinding(
+                    environment_id=uuid.UUID(env["id"]),
+                    asset_id=uuid.UUID(aid),
+                    finding_type=FindingType.VULNERABILITY,
+                    title="Same bug",
+                    check_id="CVE-2099-0001",
+                    severity=Severity.CRITICAL,
+                    fingerprint=f"same-bug-{i}",
+                    evidence={"port": 443, "protocol": "tcp"},
+                )
+            )
+        db.commit()
+
+    def upload(host: str, rules: str) -> None:
+        fw = client.post(
+            f"{API}/firewalls", json={"environment_id": env["id"], "hostname": host, "vendor": "iptables"}, headers=admin_headers
+        ).json()
+        r = client.post(f"{API}/firewalls/{fw['id']}/configurations", files={"file": ("r.rules", rules)}, headers=admin_headers)
+        assert r.status_code in (200, 201), r.text
+
+    head = "*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n"
+    # host firewall: only an INPUT rule. It must not create any path on its own.
+    upload("host-fw", head + "-A INPUT -p tcp --dport 22 -j ACCEPT\nCOMMIT\n")
+    upload("edge", head + "-A FORWARD -i wan -d 172.30.1.0/24 -p tcp --dport 443 -j ACCEPT\nCOMMIT\n")
+    client.post(f"{API}/analysis/run", json={"environment_id": env["id"]}, headers=admin_headers)
+    sc = client.get(f"{API}/risk/scenarios", params={"environment_id": env["id"]}, headers=admin_headers).json()
+    sc = sc["items"] if isinstance(sc, dict) else sc
+    assert len(sc) == 1, _json.dumps([s["title"] for s in sc])
+    assert sc[0]["evidence"]["affected_count"] == 6 and len(sc[0]["evidence"]["affected_assets"]) == 6
+    assert sc[0]["title"].startswith("Internet-exposed vulnerable service on 6 assets in Web"), sc[0]["title"]
+    assert "DB" not in sc[0]["title"]
+    client.delete(f"{API}/environments/{env['id']}", headers=admin_headers)

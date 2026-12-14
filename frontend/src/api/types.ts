@@ -36,7 +36,7 @@ export interface PathStep {
 export interface Finding {
   id: string; environment_id: string; finding_type: string; check_id: string; title: string; description: string;
   severity: Severity; contextual_risk_score: number | null; risk_factors: RiskFactor[]; confidence: string;
-  status: FindingStatus; evidence: Record<string, unknown> & { path?: PathStep[]; alternate_paths?: string[] };
+  status: FindingStatus; evidence: Record<string, unknown> & { path?: PathStep[]; alternate_paths?: string[]; affected_count?: number; affected_assets?: { id: string; name: string; ip: string }[] };
   remediation: string; asset_id: string | null; vulnerability_id: string | null; firewall_device_id: string | null;
   source: string; owner: string; first_detected_at: string; last_detected_at: string;
 }
