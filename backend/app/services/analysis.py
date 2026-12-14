@@ -93,7 +93,10 @@ def group_scenarios(engine: CorrelationEngine, scenarios: list) -> list:
     for sc in scenarios:
         entry = engine.assets[sc.asset_ids[0]]
         first = sc.path[0] if sc.path else {}
-        vulns = tuple(sorted({v.get("cve") or v.get("title", "") for v in first.get("vulnerabilities", [])}))
+        # The worst vulnerability on the entry asset (listed first) identifies the problem; other,
+        # lesser findings on individual assets must not split the group.
+        worst = (first.get("vulnerabilities") or [{}])[0]
+        vulns = worst.get("cve") or worst.get("title", "")
         onward = tuple(step.get("to") for step in sc.path[1:])  # same next hops, whichever rule or port allows them
         sig = (entry.zone, _ref_key(first.get("reference")), vulns, onward, tuple(sorted(sc.zones)))
         groups.setdefault(sig, []).append(sc)

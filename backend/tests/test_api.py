@@ -456,6 +456,19 @@ def test_identical_exposure_paths_are_grouped_and_host_rules_are_not_transit(cli
                     evidence={"port": 443, "protocol": "tcp"},
                 )
             )
+        # one asset also has a lesser finding on the same port: it must stay in the group
+        db.add(
+            SecurityFinding(
+                environment_id=uuid.UUID(env["id"]),
+                asset_id=uuid.UUID(ids[0]),
+                finding_type=FindingType.VULNERABILITY,
+                title="Lesser bug",
+                check_id="CVE-2099-0002",
+                severity=Severity.MEDIUM,
+                fingerprint="lesser-bug",
+                evidence={"port": 443, "protocol": "tcp"},
+            )
+        )
         db.commit()
 
     def upload(host: str, rules: str) -> None:

@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Exposure path grouping keys on the most severe vulnerability of the entry asset, so an asset
+  with an extra, lesser finding is no longer split out of its group.
+
 ## [0.3.0] - 2026-12-14
 
 ### Upgrade notes
