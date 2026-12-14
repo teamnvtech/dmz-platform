@@ -1,6 +1,6 @@
 # Project status
 
-**Version:** 0.2.0 · **Maturity:** beta, suitable for labs and
+**Version:** 0.3.0 · **Maturity:** beta, suitable for labs and
 pilot deployments with review.
 
 ## What is solid

@@ -106,7 +106,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: teamnvtech/dmz-platform@v0.2.0
+      - uses: teamnvtech/dmz-platform@v0.3.0
         with:
           config: firewalls/edge-fw01.conf
           zones: firewalls/zones.json   # optional, enables segmentation checks
