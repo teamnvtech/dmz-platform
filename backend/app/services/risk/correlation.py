@@ -471,11 +471,11 @@ class CorrelationEngine:
         """One scenario per internet entry asset, built from its highest-risk
         path; other paths from the same entry point are listed as alternates."""
         g = self.graph if self.graph.number_of_nodes() else self.build()
-        per_entry: dict[str, list[Scenario]] = {}
+        per_entry: dict[str, list[tuple[Scenario, list[str]]]] = {}
         for path in self.attack_paths():
             sc = self._scenario_from_path(path)
             if sc:
-                per_entry.setdefault(sc.asset_ids[0], []).append(sc)
+                per_entry.setdefault(sc.asset_ids[0], []).append((sc, path))
         for _, v in g.out_edges("internet"):
             aid = v.split(":", 1)[1]
             if aid in per_entry:
@@ -484,22 +484,27 @@ class CorrelationEngine:
             if any(SEV_RANK[x.severity] >= 3 for x in self._exploitable(aid, ports)):
                 sc = self._scenario_from_path(["internet", v])
                 if sc:
-                    per_entry[aid] = [sc]
+                    per_entry[aid] = [(sc, ["internet", v])]
         out = []
-        for aid, scs in per_entry.items():
-            scs.sort(key=lambda s: -s.score)
-            best = scs[0]
-            for other in scs[1:]:
+        for aid, found in per_entry.items():
+            # Highest score first; ties go to the shortest path, then by text, so the same
+            # path represents the entry point on every run.
+            found.sort(key=lambda t: (-t[0].score, len(t[1]), t[0].description))
+            all_zones = sorted({z for sc, _ in found for z in sc.zones})
+            sensitive = sorted(z for z in all_zones if self.zone_types.get(z) in SENSITIVE_TYPES and z != self.assets[aid].zone)
+            # The score counts every sensitive zone reachable from this entry point (what the
+            # title states), not only the ones on the representative path.
+            best = self._scenario_from_path(found[0][1], reach=sensitive) or found[0][0]
+            for other, _ in found[1:]:
                 best.alternate_paths.append(other.description)
-                best.zones = sorted(set(best.zones) | set(other.zones))
                 best.asset_ids += [a for a in other.asset_ids if a not in best.asset_ids]
                 best.vulnerability_finding_ids = sorted(set(best.vulnerability_finding_ids) | set(other.vulnerability_finding_ids))
                 best.firewall_finding_ids = sorted(set(best.firewall_finding_ids) | set(other.firewall_finding_ids))
-            sensitive = sorted(z for z in best.zones if self.zone_types.get(z) in SENSITIVE_TYPES and z != self.assets[aid].zone)
+            best.zones = all_zones
             best.title = self._title(aid, best, sensitive)
             best.key = hashlib.sha256(f"entry:{aid}".encode()).hexdigest()[:32]
             out.append(best)
-        return sorted(out, key=lambda s: -s.score)
+        return sorted(out, key=lambda s: (-s.score, s.title))
 
     def _title(self, aid: str, sc: Scenario, sensitive: list[str]) -> str:
         a = self.assets[aid]
@@ -512,7 +517,7 @@ class CorrelationEngine:
             return f"Internet-facing {name} with exploitable {vname} can reach {', '.join(sensitive)}"
         return f"Internet-exposed vulnerable service on {name} ({vname})"
 
-    def _scenario_from_path(self, path: list[str]) -> Scenario | None:
+    def _scenario_from_path(self, path: list[str], reach: list[str] | None = None) -> Scenario | None:
         steps: list[dict[str, Any]] = []
         vuln_ids: list[str] = []
         fw_ids: list[str] = []
@@ -552,7 +557,7 @@ class CorrelationEngine:
             return None
         entry = self.assets[asset_ids[0]]
         top = max(entry_vulns or [VulnCtx("", entry.id, "", "medium")], key=lambda x: (x.cvss or 0, SEV_RANK[x.severity]))
-        sensitive = sorted({z for z in zones if self.zone_types.get(z) in SENSITIVE_TYPES})
+        sensitive = sorted({z for z in zones if self.zone_types.get(z) in SENSITIVE_TYPES} | set(reach or []))
         exposure_ev = evidence_types[0]
         weakest = (
             "low"

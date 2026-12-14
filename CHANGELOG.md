@@ -9,6 +9,12 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - Exposure path grouping keys on the most severe vulnerability of the entry asset, so an asset
   with an extra, lesser finding is no longer split out of its group.
+- Exposure paths are grouped by entry zone, entry rule, worst vulnerability and the sensitive
+  zones within reach; which of several equivalent routes represents an asset no longer splits
+  a group.
+- A path's score counts every sensitive zone its title lists, and the representative path is
+  chosen the same way on every run (highest score, then shortest), so scores no longer shift
+  between runs.
 
 ## [0.3.0] - 2026-12-14
 

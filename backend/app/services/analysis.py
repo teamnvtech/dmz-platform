@@ -27,7 +27,7 @@ from app.models.entities import (
 from app.services.findings import CLOSED, fingerprint, resolve_missing, upsert_finding
 from app.services.firewall.analyzer import analyze
 from app.services.firewall_service import parse_device
-from app.services.risk.correlation import AssetCtx, CorrelationEngine, FlowCtx, NatCtx, VulnCtx
+from app.services.risk.correlation import SENSITIVE_TYPES, AssetCtx, CorrelationEngine, FlowCtx, NatCtx, VulnCtx
 from app.services.segmentation.engine import ConnectivityEdge, SegmentationEngine
 from app.services.zones_service import zone_context, zone_policies
 
@@ -97,8 +97,10 @@ def group_scenarios(engine: CorrelationEngine, scenarios: list) -> list:
         # lesser findings on individual assets must not split the group.
         worst = (first.get("vulnerabilities") or [{}])[0]
         vulns = worst.get("cve") or worst.get("title", "")
-        onward = tuple(step.get("to") for step in sc.path[1:])  # same next hops, whichever rule or port allows them
-        sig = (entry.zone, _ref_key(first.get("reference")), vulns, onward, tuple(sorted(sc.zones)))
+        reached = tuple(sorted(z for z in sc.zones if engine.zone_types.get(z) in SENSITIVE_TYPES and z != entry.zone))
+        # Same way in, same problem, same sensitive zones within reach. The exact next hops are
+        # left out: which of several equivalent routes represents an asset is incidental.
+        sig = (entry.zone, _ref_key(first.get("reference")), vulns, reached)
         groups.setdefault(sig, []).append(sc)
     out = []
     for sig, members in groups.items():

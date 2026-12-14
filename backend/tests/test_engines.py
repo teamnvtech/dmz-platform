@@ -159,3 +159,33 @@ def test_scenario_names_the_worst_vulnerability_regardless_of_input_order():
                                 {"Internet": "internet", "Web": "external_dmz"}, [])  # fmt: skip
         titles.update(s.title for s in eng.scenarios())
     assert len(titles) == 1 and "CVE-2021-0001" in next(iter(titles)), titles
+
+
+def test_scenario_score_counts_every_sensitive_zone_in_its_title():
+    from app.services.risk.correlation import AssetCtx, CorrelationEngine, FlowCtx, VulnCtx
+
+    def flow(src_zone, dst_zone, dst_nets, port, rule):
+        return FlowCtx(
+            src_any=src_zone == "Internet", src_nets=[] if src_zone == "Internet" else ["172.30.1.0/24"], dst_any=False, dst_nets=dst_nets,
+            src_zones=[src_zone], dst_zones=[dst_zone], services=[("tcp", port, port)], evidence_type="configured", confidence="high",
+            reference={"rule_id": rule}, firewall_finding_ids=[],
+        )  # fmt: skip
+
+    zones = {"Internet": "internet", "Web": "external_dmz", "DB": "database", "Corp": "corporate_lan"}
+    flows = [
+        flow("Internet", "Web", ["172.30.1.10/32"], 443, "1"),
+        flow("Web", "DB", ["172.30.9.0/24"], 5432, "2"),
+        flow("Web", "Corp", ["172.30.5.0/24"], 445, "3"),
+    ]
+    results = set()
+    for order in (flows, list(reversed(flows))):
+        eng = CorrelationEngine(
+            [AssetCtx("a1", "web", "172.30.1.10", "Web", "external_dmz", 3, False, [("tcp", 443)])],
+            [VulnCtx("f1", "a1", "Bad thing", "critical", cve="CVE-2021-0001", cvss=9.8, port=443)],
+            order, zones, [],
+        )  # fmt: skip
+        (sc,) = eng.scenarios()
+        reach = next(f for f in sc.factors if f["factor"] == "sensitive_reachability")
+        assert sorted(reach["value"]) == ["Corp", "DB"] and "Corp, DB" in sc.title
+        results.add((sc.title, sc.score, sc.description))
+    assert len(results) == 1, results
