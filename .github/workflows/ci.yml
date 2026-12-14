@@ -101,7 +101,7 @@ jobs:
           format: cyclonedx-json
           output-file: sbom-backend.cdx.json
       - name: Container vulnerability scan
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: dmz-platform/backend:ci
           severity: CRITICAL,HIGH
