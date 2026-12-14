@@ -9,7 +9,7 @@ import socket
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.core.audit import audit
 from app.core.db import SessionLocal
@@ -49,8 +49,18 @@ def run_assessment(assessment_id: str) -> dict:
             return {"skipped": True}
         env = db.get(Environment, a.environment_id)
         scope_row = db.get(ScanScope, a.scope_id) if a.scope_id else None
-        a.status, a.started_at = AssessmentStatus.RUNNING, datetime.now(UTC)
+        # Claim the job only if it is still active (running = redelivered after a
+        # worker restart), so a cancel that lands between the read above and
+        # this write is never overwritten.
+        claimed = db.execute(
+            update(Assessment)
+            .where(Assessment.id == a.id, Assessment.status.in_([AssessmentStatus.PENDING, AssessmentStatus.RUNNING]))
+            .values(status=AssessmentStatus.RUNNING, started_at=datetime.now(UTC))
+        ).rowcount
         db.commit()
+        if not claimed:
+            return {"skipped": True}
+        db.refresh(a)
         plugin_name = a.configuration.get("plugin", "nmap")
 
         def cancelled() -> bool:

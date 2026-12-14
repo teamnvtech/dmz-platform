@@ -109,6 +109,21 @@ class ScannerPlugin(ABC):
         return {"plugin": self.name, "version": self.version, "status": "ok"}
 
 
+def _stop_group(proc: subprocess.Popen, grace: float = 10) -> None:
+    """SIGTERM the scanner's whole process group, then SIGKILL it if it has
+    not exited within ``grace`` seconds, so a cancelled scan never keeps sending traffic."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(proc.pid, sig)
+        except ProcessLookupError:
+            return
+        try:
+            proc.wait(grace)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
 def run_bounded(cmd: list[str], timeout: int, should_cancel: Callable[[], bool], stdin: bytes | None = None) -> bytes:
     """Run a scanner binary with a hard timeout and cooperative cancellation.
     No shell is involved; the process group is killed on timeout/cancel."""
@@ -127,8 +142,7 @@ def run_bounded(cmd: list[str], timeout: int, should_cancel: Callable[[], bool],
                     raise PluginError(f"{cmd[0]} exceeded timeout of {timeout}s")
                 time.sleep(1)
         except PluginError:
-            os.killpg(proc.pid, signal.SIGTERM)
-            proc.wait(10)
+            _stop_group(proc)
             raise
         out.seek(0)
         err.seek(0)

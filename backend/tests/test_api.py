@@ -474,3 +474,74 @@ def test_identical_exposure_paths_are_grouped_and_host_rules_are_not_transit(cli
     assert sc[0]["title"].startswith("Internet-exposed vulnerable service on 6 assets in Web"), sc[0]["title"]
     assert "DB" not in sc[0]["title"]
     client.delete(f"{API}/environments/{env['id']}", headers=admin_headers)
+
+
+def test_cancel_discovery_job_and_whole_request(client, admin_headers, other_org_headers, lab_env, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.api.v1 import discovery
+
+    # Keep jobs queued (pending) instead of running them eagerly.
+    monkeypatch.setattr(discovery.tasks.run_assessment, "delay", lambda _id: SimpleNamespace(id=f"task-{_id}"))
+    s = client.post(
+        f"{API}/scopes",
+        json={"environment_id": lab_env["id"], "name": "cancel", "allowed_cidrs": ["172.30.0.0/16"], "authorization_reference": "CHG-1"},
+        headers=admin_headers,
+    ).json()
+    client.post(f"{API}/scopes/{s['id']}/approve", headers=admin_headers)
+    r = client.post(
+        f"{API}/discovery/jobs",
+        json={
+            "environment_id": lab_env["id"],
+            "scope_id": s["id"],
+            "targets": ["172.30.0.0-172.30.35.255"],
+            "options": {"profile": "quick"},
+        },
+        headers=admin_headers,
+    )
+    assert r.status_code == 202, r.text
+    batch_id = r.json()["configuration"]["batch"]["id"]
+    jobs = client.get(f"{API}/discovery/jobs", params={"environment_id": lab_env["id"], "limit": 100}, headers=admin_headers).json()[
+        "items"
+    ]
+    batch = [j for j in jobs if j["configuration"].get("batch", {}).get("id") == batch_id]
+    assert len(batch) == 3 and {j["status"] for j in batch} == {"pending"}
+
+    # read-only roles cannot stop scans; other tenants cannot see the request
+    email = f"viewer-{uuid.uuid4().hex[:6]}@acme.example"
+    client.post(f"{API}/users", json={"email": email, "role": "viewer", "password": "viewer-password-123"}, headers=admin_headers)
+    vh = login(client, email, "viewer-password-123")
+    assert client.post(f"{API}/discovery/jobs/{batch[0]['id']}/cancel", headers=vh).status_code == 403
+    assert client.post(f"{API}/discovery/batches/{batch_id}/cancel", headers=vh).status_code == 403
+    assert client.post(f"{API}/discovery/batches/{batch_id}/cancel", headers=other_org_headers).status_code == 404
+    assert client.post(f"{API}/discovery/jobs/{batch[0]['id']}/cancel", headers=other_org_headers).status_code == 404
+    assert client.post(f"{API}/discovery/batches/{uuid.uuid4()}/cancel", headers=admin_headers).status_code == 404
+
+    # one job
+    one = client.post(f"{API}/discovery/jobs/{batch[0]['id']}/cancel", headers=admin_headers)
+    assert one.status_code == 200 and one.json()["status"] == "cancelled" and one.json()["completed_at"]
+    # the rest of the request
+    rest = client.post(f"{API}/discovery/batches/{batch_id}/cancel", headers=admin_headers).json()
+    assert rest["cancelled"] == 2 and rest["total"] == 3 and batch[0]["id"] not in rest["job_ids"]
+    assert client.post(f"{API}/discovery/batches/{batch_id}/cancel", headers=admin_headers).json()["cancelled"] == 0
+    statuses = {client.get(f"{API}/discovery/jobs/{j['id']}", headers=admin_headers).json()["status"] for j in batch}
+    assert statuses == {"cancelled"}
+
+    # a worker that picks up a cancelled job skips it and never runs the scanner
+    from app.workers.tasks import run_assessment
+
+    assert run_assessment(batch[1]["id"]) == {"skipped": True}
+
+    # finished jobs are left alone
+    monkeypatch.undo()
+    done = client.post(
+        f"{API}/discovery/jobs",
+        json={"environment_id": lab_env["id"], "scope_id": s["id"], "targets": ["172.30.1.0/24"], "options": {"profile": "quick"}},
+        headers=admin_headers,
+    ).json()
+    assert done["status"] in {"completed", "failed"}  # ran eagerly
+    assert client.post(f"{API}/discovery/jobs/{done['id']}/cancel", headers=admin_headers).json()["status"] == done["status"]
+
+    logs = client.get(f"{API}/audit-logs", params={"limit": 500}, headers=admin_headers).json()["items"]
+    actions = [e["action"] for e in logs]
+    assert actions.count("assessment.cancel") >= 1 and "assessment.batch_cancel" in actions

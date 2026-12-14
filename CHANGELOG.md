@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Cancel discovery from the UI: a Cancel button on each pending or running job and a
+  "Cancel request" button for every job of a split request, both with confirmation.
+  New endpoint `POST /discovery/batches/{batch_id}/cancel`; job and batch cancels need the
+  `write` permission and are audit-logged (`assessment.cancel`, `assessment.batch_cancel`).
+  Queued Celery tasks are revoked, and a running nmap is stopped within about a second.
+
+### Fixed
+- A cancel that landed while a worker was picking up the job could be overwritten with
+  `running`; the worker now claims a job only if it is still active.
+- A cancelled scanner that ignores SIGTERM is now killed with SIGKILL after 10 s.
+
 ## [0.2.0] - 2026-12-14
 
 ### Security

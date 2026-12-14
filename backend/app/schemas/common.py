@@ -265,6 +265,13 @@ class AssessmentOut(ORM):
     created_at: datetime
 
 
+class BatchCancelOut(BaseModel):
+    batch_id: uuid.UUID
+    cancelled: int
+    total: int
+    job_ids: list[uuid.UUID]
+
+
 # ---------------------------------------------------------------- findings
 class FindingOut(ORM):
     id: uuid.UUID

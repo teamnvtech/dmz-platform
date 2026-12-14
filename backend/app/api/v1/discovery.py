@@ -10,11 +10,12 @@ from app.api.helpers import env_filter, log_action, scoped
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.deps import Principal, get_environment, require
-from app.core.errors import DomainError
+from app.core.errors import DomainError, NotFound
 from app.core.pagination import Page, PageParams, paginate
 from app.core.rbac import READ, SCAN, WRITE
 from app.models.entities import Assessment, AssessmentStatus, Asset, NetworkZone, ScanScope
-from app.schemas.common import AssessmentOut, JobIn, ValidateIn
+from app.schemas.common import AssessmentOut, BatchCancelOut, JobIn, ValidateIn
+from app.services.assessments import cancel_assessments, revoke_tasks
 from app.services.ingest import ingest
 from app.services.plugins.base import PluginError
 from app.services.plugins.registry import PLUGINS, get_plugin
@@ -96,13 +97,56 @@ def get_job(job_id: uuid.UUID, p: Principal = Depends(require(READ)), db: Sessio
 
 
 @router.post("/discovery/jobs/{job_id}/cancel", response_model=AssessmentOut)
-def cancel_job(job_id: uuid.UUID, p: Principal = Depends(require(SCAN)), db: Session = Depends(get_db)) -> Assessment:
+def cancel_job(job_id: uuid.UUID, p: Principal = Depends(require(WRITE)), db: Session = Depends(get_db)) -> Assessment:
+    """Stop one job. Pending jobs never start; a running scan is stopped within
+    about a second. Finished jobs are returned unchanged."""
     a = scoped(db, p, Assessment, job_id, "Job")
-    if a.status in {AssessmentStatus.PENDING, AssessmentStatus.RUNNING}:
-        a.status = AssessmentStatus.CANCELLED  # the worker polls this and kills the scanner process group
-        log_action(db, p, "assessment.cancel", "assessment", a.id)
-        db.commit()
+    db.refresh(a, with_for_update=True)
+    previous = a.status.value
+    changed = cancel_assessments([a])
+    if changed:
+        b = a.configuration.get("batch") or {}
+        log_action(
+            db, p, "assessment.cancel", "assessment", a.id, previous_status=previous, batch_id=b.get("id"), batch_index=b.get("index")
+        )
+    db.commit()
+    revoke_tasks(changed)
+    db.refresh(a)
     return a
+
+
+@router.post("/discovery/batches/{batch_id}/cancel", response_model=BatchCancelOut)
+def cancel_batch(batch_id: uuid.UUID, p: Principal = Depends(require(WRITE)), db: Session = Depends(get_db)) -> dict:
+    """Stop every pending or running job of one discovery request (a request
+    larger than one job is split into several jobs that share a batch id)."""
+    rows = list(
+        db.scalars(
+            select(Assessment)
+            .where(
+                Assessment.environment_id.in_(env_filter(db, p, None)),
+                Assessment.configuration["batch"]["id"].as_string() == str(batch_id),
+            )
+            .with_for_update()
+        )
+    )
+    if not rows:
+        raise NotFound("Discovery request not found")
+    changed = cancel_assessments(rows)
+    if changed:
+        log_action(
+            db,
+            p,
+            "assessment.batch_cancel",
+            "assessment",
+            changed[0].id,
+            batch_id=str(batch_id),
+            jobs_cancelled=len(changed),
+            jobs_total=len(rows),
+            job_ids=[str(a.id) for a in changed],
+        )
+    db.commit()
+    revoke_tasks(changed)
+    return {"batch_id": batch_id, "cancelled": len(changed), "total": len(rows), "job_ids": [a.id for a in changed]}
 
 
 @router.get("/discovery/jobs/{job_id}/results")

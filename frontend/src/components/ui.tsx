@@ -84,7 +84,7 @@ export function Badge({ children, tone = "slate" }: { children: ReactNode; tone?
 
 export function StatusBadge({ status }: { status: string }) {
   const tone = ["resolved", "mitigated", "completed", "done"].includes(status) ? "green"
-    : ["open", "failed"].includes(status) ? "red" : ["in_progress", "running", "acknowledged"].includes(status) ? "cyan" : "slate";
+    : ["open", "failed"].includes(status) ? "red" : ["in_progress", "running", "acknowledged"].includes(status) ? "cyan" : status === "cancelled" ? "amber" : "slate";
   return <Badge tone={tone}>{status.replace(/_/g, " ")}</Badge>;
 }
 

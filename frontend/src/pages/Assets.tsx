@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, download } from "../api/client";
-import type { Assessment, Asset, Page, Scope, Zone } from "../api/types";
+import { canWrite } from "../api/rbac";
+import type { Assessment, Asset, Organization, Page, Scope, User, Zone } from "../api/types";
 import { useEnv } from "../components/env";
 import { Badge, Button, Card, ErrorText, fmtDate, Input, Label, PageHeader, Select, StatusBadge, Table, Td } from "../components/ui";
 
@@ -87,7 +88,7 @@ function Discovery() {
   const { envId } = useEnv();
   const qc = useQueryClient();
   const scopes = useQuery({ queryKey: ["scopes", envId], queryFn: () => api.get<Scope[]>("/scopes", { environment_id: envId }), enabled: !!envId });
-  const jobs = useQuery({ queryKey: ["jobs", envId], queryFn: () => api.get<Page<Assessment>>("/discovery/jobs", { environment_id: envId, limit: 20 }), enabled: !!envId, refetchInterval: 5000 });
+  const jobs = useQuery({ queryKey: ["jobs", envId], queryFn: () => api.get<Page<Assessment>>("/discovery/jobs", { environment_id: envId, limit: 50 }), enabled: !!envId, refetchInterval: 5000 });
   const [scopeId, setScopeId] = useState("");
   const [targets, setTargets] = useState("");
   const [wholeScope, setWholeScope] = useState(false);
@@ -97,7 +98,9 @@ function Discovery() {
     mutationFn: () => api.post("/discovery/jobs", { environment_id: envId, scope_id: scopeId, plugin: "nmap", targets: wholeScope ? [] : [targets], whole_scope: wholeScope, options: { profile } }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["jobs"] }),
   });
-  const cancel = useMutation({ mutationFn: (id: string) => api.post(`/discovery/jobs/${id}/cancel`), onSuccess: () => void qc.invalidateQueries({ queryKey: ["jobs"] }) });
+  // Same query key as the header, so this is served from cache.
+  const me = useQuery({ queryKey: ["me"], queryFn: () => api.get<{ user: User; organization: Organization }>("/auth/me") });
+  const writable = canWrite(me.data?.user.role);
   return (
     <Card title="Authorized discovery">
       <div className="grid gap-2">
@@ -131,15 +134,86 @@ function Discovery() {
         <ErrorText error={run.error} />
         <Button onClick={() => run.mutate()} disabled={!scopeId || (!wholeScope && !targets.trim()) || run.isPending}>Start scan</Button>
       </div>
-      <ul className="mt-3 space-y-1 text-xs">
-        {jobs.data?.items.map((j) => (
-          <li key={j.id} className="flex items-center justify-between gap-2">
-            <span className="min-w-0 break-all"><StatusBadge status={j.status} /> {j.assessment_type} {j.targets.slice(0, 4).join(", ")}{j.targets.length > 4 ? ` +${j.targets.length - 4} more` : ""}</span>
-            {["pending", "running"].includes(j.status) && <button className="text-red-500" onClick={() => cancel.mutate(j.id)}>Stop</button>}
-            {j.error && <span className="text-red-500" title={j.error}>error</span>}
-          </li>
-        ))}
-      </ul>
+      <DiscoveryJobs jobs={jobs.data?.items ?? []} canCancel={writable} />
     </Card>
+  );
+}
+
+const ACTIVE = ["pending", "running"];
+const isActive = (j: Assessment) => ACTIVE.includes(j.status);
+type Pending = { kind: "job"; job: Assessment } | { kind: "batch"; id: string; jobs: Assessment[] };
+
+/** Discovery jobs, with jobs of one split request grouped together. Each
+ * pending or running job can be cancelled, and so can the whole request;
+ * both ask for confirmation first. Hidden for read-only roles. */
+export function DiscoveryJobs({ jobs, canCancel }: { jobs: Assessment[]; canCancel: boolean }) {
+  const qc = useQueryClient();
+  const [confirm, setConfirm] = useState<Pending | null>(null);
+  const done = () => { setConfirm(null); void qc.invalidateQueries({ queryKey: ["jobs"] }); };
+  const cancelJob = useMutation({ mutationFn: (id: string) => api.post(`/discovery/jobs/${id}/cancel`), onSuccess: done });
+  const cancelBatch = useMutation({ mutationFn: (id: string) => api.post(`/discovery/batches/${id}/cancel`), onSuccess: done });
+  const busy = cancelJob.isPending || cancelBatch.isPending;
+
+  // Keep list order; a batch is shown where its first job appears.
+  const groups: { id: string; batch: boolean; jobs: Assessment[] }[] = [];
+  const byBatch = new Map<string, { id: string; batch: boolean; jobs: Assessment[] }>();
+  for (const j of jobs) {
+    const b = j.configuration?.batch?.id;
+    if (!b) { groups.push({ id: j.id, batch: false, jobs: [j] }); continue; }
+    let g = byBatch.get(b);
+    if (!g) { g = { id: b, batch: true, jobs: [] }; byBatch.set(b, g); groups.push(g); }
+    g.jobs.push(j);
+  }
+  for (const g of groups) g.jobs.sort((a, b) => (a.configuration?.batch?.index ?? 0) - (b.configuration?.batch?.index ?? 0));
+
+  const row = (j: Assessment) => (
+    <li key={j.id} className="flex items-center justify-between gap-2">
+      <span className="min-w-0 break-all">
+        <StatusBadge status={j.status} /> {j.configuration?.batch ? `job ${j.configuration.batch.index}/${j.configuration.batch.count} · ` : ""}{j.assessment_type} {j.targets.slice(0, 4).join(", ")}{j.targets.length > 4 ? ` +${j.targets.length - 4} more` : ""}
+      </span>
+      <span className="flex shrink-0 items-center gap-2">
+        {j.error && <span className="text-red-500" title={j.error}>error</span>}
+        {canCancel && isActive(j) && (
+          <Button variant="secondary" className="px-2 py-0.5 text-xs" onClick={() => setConfirm({ kind: "job", job: j })} disabled={busy}>Cancel</Button>
+        )}
+      </span>
+    </li>
+  );
+
+  return (
+    <div className="mt-3 space-y-2 text-xs">
+      {confirm && (
+        <div role="alertdialog" aria-label="Confirm cancelling discovery" className="rounded-md border border-red-500/50 bg-red-500/10 p-3 text-sm">
+          {confirm.kind === "job" ? (
+            <p>Cancel this {confirm.job.status} job ({confirm.job.targets.slice(0, 2).join(", ")}{confirm.job.targets.length > 2 ? "…" : ""})? A running scan is stopped within a few seconds and its partial results are discarded. The other jobs of the request keep running.</p>
+          ) : (
+            <p>Cancel the whole discovery request? {confirm.jobs.filter(isActive).length} of {confirm.jobs.length} jobs are still pending or running and will be stopped. Jobs that already finished keep their results.</p>
+          )}
+          <p className="mt-1 text-xs text-slate-500">The cancellation is recorded in the audit log.</p>
+          <ErrorText error={cancelJob.error ?? cancelBatch.error} />
+          <div className="mt-2 flex gap-2">
+            <Button variant="danger" disabled={busy} onClick={() => (confirm.kind === "job" ? cancelJob.mutate(confirm.job.id) : cancelBatch.mutate(confirm.id))}>
+              {busy ? "Cancelling…" : confirm.kind === "job" ? "Yes, cancel job" : "Yes, cancel request"}
+            </Button>
+            <Button variant="secondary" disabled={busy} onClick={() => setConfirm(null)}>Keep scanning</Button>
+          </div>
+        </div>
+      )}
+      {groups.map((g) =>
+        g.batch ? (
+          <div key={g.id} className="rounded-md border border-slate-200 p-2 dark:border-navy-700">
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <span className="font-medium">Request split into {g.jobs[0]?.configuration?.batch?.count ?? g.jobs.length} jobs · {g.jobs.filter(isActive).length} active</span>
+              {canCancel && g.jobs.some(isActive) && (
+                <Button variant="danger" className="px-2 py-0.5 text-xs" onClick={() => setConfirm({ kind: "batch", id: g.id, jobs: g.jobs })} disabled={busy}>Cancel request</Button>
+              )}
+            </div>
+            <ul className="space-y-1">{g.jobs.map(row)}</ul>
+          </div>
+        ) : (
+          <ul key={g.id}>{g.jobs.map(row)}</ul>
+        ),
+      )}
+    </div>
   );
 }

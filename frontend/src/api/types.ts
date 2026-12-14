@@ -63,6 +63,7 @@ export interface Rule {
 }
 export interface Assessment {
   id: string; assessment_type: string; status: string; targets: string[]; result_summary: Record<string, unknown>;
+  configuration?: { plugin?: string; batch?: { id: string; index: number; count: number } };
   error: string; started_at: string | null; completed_at: string | null; created_at: string;
 }
 export interface Summary {
