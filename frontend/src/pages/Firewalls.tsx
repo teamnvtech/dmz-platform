@@ -38,14 +38,16 @@ export default function Firewalls() {
             </div>
           </Card>
         </div>
-        <div className="min-w-0 xl:col-span-3">{fwId ? <FirewallDetail id={fwId} /> : <Card><p className="text-sm text-slate-500">Register a firewall and upload its configuration export.</p></Card>}</div>
+        <div className="min-w-0 xl:col-span-3">{fwId ? <FirewallDetail key={fwId} id={fwId} onDeleted={() => { setSelected(null); void qc.invalidateQueries({ queryKey: ["firewalls"] }); }} /> : <Card><p className="text-sm text-slate-500">Register a firewall and upload its configuration export.</p></Card>}</div>
       </div>
     </>
   );
 }
 
-function FirewallDetail({ id }: { id: string }) {
+function FirewallDetail({ id, onDeleted }: { id: string; onDeleted: () => void }) {
   const qc = useQueryClient();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const del = useMutation({ mutationFn: () => api.del(`/firewalls/${id}`), onSuccess: onDeleted });
   const fw = useQuery({ queryKey: ["firewall", id], queryFn: () => api.get<Firewall>(`/firewalls/${id}`) });
   const rules = useQuery({ queryKey: ["rules", id], queryFn: () => api.get<Rule[]>(`/firewalls/${id}/rules`) });
   const findings = useQuery({ queryKey: ["fw-findings", id], queryFn: () => api.get<Finding[]>(`/firewalls/${id}/findings`) });
@@ -67,8 +69,18 @@ function FirewallDetail({ id }: { id: string }) {
       actions={<>
         {conn.data?.url && <Button onClick={() => pull.mutate()} disabled={pull.isPending}>{pull.isPending ? "Pulling…" : "Pull live config"}</Button>}
         <label className="cursor-pointer rounded-md border border-slate-300 px-3 py-1.5 text-sm dark:border-navy-600">Upload configuration
-          <input type="file" hidden onChange={(e) => e.target.files?.[0] && upload.mutate(e.target.files[0])} /></label></>}>
-      <ErrorText error={upload.error ?? pull.error} />
+          <input type="file" hidden onChange={(e) => e.target.files?.[0] && upload.mutate(e.target.files[0])} /></label>
+        <Button variant="danger" onClick={() => setConfirmDelete(true)}>Delete firewall</Button></>}>
+      {confirmDelete && (
+        <div role="alertdialog" aria-label="Confirm firewall deletion" className="mb-3 rounded-md border border-red-500/50 bg-red-500/10 p-3 text-sm">
+          <p>Delete <strong>{fw.data?.hostname}</strong>? This removes its stored configurations, {rules.data?.length ?? 0} rules, its findings and its live connection settings. It cannot be undone, and the deletion is recorded in the audit log.</p>
+          <div className="mt-2 flex gap-2">
+            <Button variant="danger" onClick={() => del.mutate()} disabled={del.isPending}>{del.isPending ? "Deleting…" : "Yes, delete it"}</Button>
+            <Button variant="secondary" onClick={() => setConfirmDelete(false)}>Cancel</Button>
+          </div>
+        </div>
+      )}
+      <ErrorText error={upload.error ?? pull.error ?? del.error} />
       {fw.data?.last_collected_at && <p className="mb-2 text-xs text-slate-500">Last pulled live {fmtDate(fw.data.last_collected_at)} from {conn.data?.url}</p>}
       {fw.data?.last_collection_error && <p className="mb-2 text-sm text-red-500">Last live pull failed: {fw.data.last_collection_error}</p>}
       {pull.data && (pull.data.result?.version

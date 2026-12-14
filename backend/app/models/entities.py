@@ -202,6 +202,9 @@ class Asset(IdMixin, TimestampMixin, Base):
     technical_owner: Mapped[str] = mapped_column(String(200), default="")
     business_criticality: Mapped[int] = mapped_column(Integer, default=3)  # 1 (low) .. 5 (mission critical)
     internet_exposed: Mapped[bool] = mapped_column(Boolean, default=False)
+    # True when analysis (not a person) set internet_exposed. Derived exposure is never fed
+    # back into the next analysis and is cleared when the policy no longer exposes the asset.
+    exposure_derived: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # discovered -> confirmed (authorized) -> retired
     lifecycle_status: Mapped[str] = mapped_column(String(30), default="discovered")
     authorized: Mapped[bool] = mapped_column(Boolean, default=False)

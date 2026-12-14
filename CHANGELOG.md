@@ -19,6 +19,10 @@ All notable changes to this project are documented here. The format follows
   the approved scope before anything is queued.
 - `lab/loadtest.py`: synthetic load test (65,535 assets by default) that exercises the import,
   ingest, analysis, API and report paths without sending any network traffic.
+- Delete firewall button on the Firewalls page, with a confirmation step; deleting a device
+  re-runs analysis. `POST /assets/bulk-delete` removes all assets of an environment inside a range.
+- `lab/loadtest.py --environment "DMZ Lab"` loads the synthetic estate into an existing
+  environment; `cleanup` then removes only the load-test data.
 - Design proposal for a hosted, agentless deployment (`docs/design/hosted-agentless.md`).
 
 ### Changed
@@ -32,6 +36,9 @@ All notable changes to this project are documented here. The format follows
 - Findings sort by severity in the order critical, high, medium, low, info (was alphabetical)
   in the findings list, firewall findings, segmentation findings, asset findings and the
   dashboard chart.
+- Two analysis runs for the same environment no longer collide (per-environment lock).
+- Repeated analysis runs give the same result: exposure derived by one run is no longer an
+  input to the next, and is cleared when the policy stops exposing the asset.
 - Refresh-token reuse now revokes all of the user's sessions.
 - Posture score no longer collapses to zero when one finding source dominates.
 

@@ -51,9 +51,11 @@ def get_fw(firewall_id: uuid.UUID, p: Principal = Depends(require(READ)), db: Se
 @router.delete("/{firewall_id}", status_code=204)
 def delete_fw(firewall_id: uuid.UUID, p: Principal = Depends(require(WRITE)), db: Session = Depends(get_db)) -> None:
     d = scoped(db, p, FirewallDevice, firewall_id, "Firewall")
-    log_action(db, p, "firewall.delete", "firewall_device", d.id)
+    env_id = d.environment_id
+    log_action(db, p, "firewall.delete", "firewall_device", d.id, hostname=d.hostname, vendor=d.vendor)
     db.delete(d)
     db.commit()
+    tasks.run_analysis.delay(str(env_id))  # attack paths that relied on this device's rules are re-evaluated
 
 
 @router.post("/{firewall_id}/configurations", status_code=201)
