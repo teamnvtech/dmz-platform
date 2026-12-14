@@ -129,6 +129,7 @@ interfaces, so they can be tested and reused without the web stack. Details in
 - [REST API](docs/api.md) (interactive docs at `/api/docs`)
 - [Threat model](docs/threat-model.md) and [RBAC](docs/security/rbac.md)
 - [Architecture decision records](docs/adr/)
+- [Hosted, agentless deployment (design proposal)](docs/design/hosted-agentless.md)
 - [Project status](PROJECT_STATUS.md) and [roadmap](ROADMAP.md)
 
 ## Development

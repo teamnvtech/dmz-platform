@@ -8,3 +8,4 @@
 | [0004](0004-scope-as-authorization-boundary.md) | Approved scan scope as the authorization boundary | Accepted |
 | [0005](0005-explainable-scoring.md) | Explainable additive risk scoring instead of a learned model | Accepted |
 | [0006](0006-open-core-boundary.md) | Correlation and scoring stay in the Community Edition | Accepted |
+| [0007](0007-hosted-agentless-architecture.md) | Hosted edition: outbound-only collector, API-only tier, no domain trust | Proposed |
