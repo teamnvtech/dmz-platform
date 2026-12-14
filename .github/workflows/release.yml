@@ -81,6 +81,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      packages: read
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -97,12 +98,16 @@ jobs:
           format: cyclonedx-json
           output-file: dist/sbom-backend-${{ needs.verify.outputs.version }}.cdx.json
           upload-artifact: false
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ github.token }}
       - uses: anchore/sbom-action@v0
         with:
           image: ghcr.io/${{ github.repository }}-frontend:${{ needs.verify.outputs.version }}
           format: cyclonedx-json
           output-file: dist/sbom-frontend-${{ needs.verify.outputs.version }}.cdx.json
           upload-artifact: false
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ github.token }}
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS
       - name: Attach to the release
