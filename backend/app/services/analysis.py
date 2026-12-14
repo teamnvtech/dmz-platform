@@ -132,10 +132,12 @@ def run_environment_analysis(db: Session, environment_id: uuid.UUID) -> dict[str
     resolve_missing(db, environment_id, "segmentation", seen)
 
     # ---- correlation
-    svc_rows = db.scalars(select(Service).where(Service.asset_id.in_(asset_by_id.keys()))) if asset_by_id else []
+    # Joined, not an IN list: PostgreSQL accepts at most 65,535 bind parameters per statement.
+    svc_rows = db.scalars(select(Service).join(Asset, Service.asset_id == Asset.id).where(Asset.environment_id == environment_id))
     services: dict[uuid.UUID, list[tuple[str, int]]] = {}
     for s in svc_rows:
-        services.setdefault(s.asset_id, []).append((s.protocol, s.port))
+        if s.asset_id in asset_by_id:
+            services.setdefault(s.asset_id, []).append((s.protocol, s.port))
     for rel in rels:  # observed internet reachability
         if (
             rel.destination_asset_id in asset_by_id

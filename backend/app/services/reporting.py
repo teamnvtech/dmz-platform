@@ -176,7 +176,11 @@ def build_report_data(db: Session, env: Environment, report_type: str) -> dict[s
     if report_type == "remediation":
         users = {u.id: u.email for u in db.scalars(select(User).where(User.organization_id == env.organization_id))}
         titles = {f.id: (f.title, f.severity.value) for f, _ in rows}
-        tasks = db.scalars(select(RemediationTask).where(RemediationTask.finding_id.in_(list(titles))))
+        tasks = [
+            t
+            for t in db.scalars(select(RemediationTask).join(SecurityFinding).where(SecurityFinding.environment_id == env.id))
+            if t.finding_id in titles
+        ]
         data["remediation_tasks"] = [
             {
                 "finding_id": str(t.finding_id),
