@@ -1,5 +1,10 @@
 # DMZ Security Posture & Exposure Intelligence Platform
 
+[![CI](https://github.com/teamnvtech/dmz-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/teamnvtech/dmz-platform/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/teamnvtech/dmz-platform?include_prereleases&sort=semver)](https://github.com/teamnvtech/dmz-platform/releases)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/teamnvtech/dmz-platform?style=social)](https://github.com/teamnvtech/dmz-platform/stargazers)
+
 **Community Edition · Apache-2.0**
 
 An open-source platform that answers one question security teams struggle with:
@@ -9,6 +14,10 @@ Vulnerability scanners list CVEs. Firewall auditors list risky rules. Network di
 show intended zones. This platform correlates all three, so a medium-severity bug on an
 internet-facing web server that the firewall lets reach your database is ranked above a
 critical bug on an isolated host, and you can see *why*.
+
+> **Status: early release (v0.2).** Tested end to end in the bundled lab, where five commercial
+> firewalls are API simulators and iptables/nftables are real. Feedback from real networks,
+> sanitized configs and parser bug reports are very welcome: open an issue.
 
 ![Risk intelligence: an attack path from the Internet through the DMZ](docs/images/risk.png)
 
