@@ -1,7 +1,7 @@
 # Threat model
 
 Scope: the Community Edition deployed with the provided Docker Compose stack.
-Method: STRIDE over the main data flows. Reviewed for release 0.1.0.
+Method: STRIDE over the main data flows. Reviewed for release 0.2.0.
 
 ## Assets worth protecting
 
@@ -30,6 +30,9 @@ networks; workers ↔ intelligence feeds and optional webhook/LLM endpoints; upl
 | **Information disclosure:** CSV export used for formula injection | Cells starting with `=`, `+`, `-`, `@` are escaped |
 | **Information disclosure:** optional LLM assistant | Off by default; when enabled only the finding's evidence bundle is sent to the endpoint you configure |
 | **Denial of service:** runaway scans | Rate limit per scope, max hosts, hard timeouts, cancellation, dedicated scanner queue |
+| **Denial of service:** crafted configs or graphs (circular object groups, any-to-any rules over thousands of vulnerable assets) | Group expansion is memoized with cycle detection; attack-path search is linear in graph size and capped; uploads are parsed in the thread pool, not the API event loop |
+| **Information disclosure:** scanner callbacks to third parties | Nuclei always runs with `-no-interactsh` (no public OAST servers) and `-disable-redirects` |
+| **Elevation of privilege:** DNS rebinding past the scope check | Scanners and live collection connect to the exact addresses that were scope-checked; hostnames are only used for the Host header and TLS SNI |
 | **Elevation of privilege:** analyst starts scans of arbitrary targets | Scans need the `scan` permission and an approved, unexpired scope; targets, resolved hostnames and results are checked against it; public IPs need explicit opt-in |
 | **Elevation of privilege:** command injection via targets or options | Targets validated as IPs/CIDRs/hostnames with strict characters; argv lists without a shell; `--` before targets; scanner options limited to named profiles |
 | **Information disclosure / SSRF:** live collection used to reach arbitrary hosts or leak device credentials | Only `admin` can set a connection; the host (and every address it resolves to) must be inside an approved scope at collection time; redirects are not followed; proxies from the environment are ignored; responses are size-limited; the secret is encrypted, never returned and never logged; collectors only issue read requests |
