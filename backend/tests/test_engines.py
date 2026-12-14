@@ -92,3 +92,46 @@ def test_scoring_bounds_and_compensating_controls():
     lo = score(RiskInput("high", 7.5, False, None, None, False, [], 3, 0, ["waf", "ips"], "medium"))
     assert lo.score < 30
     assert any(f["factor"] == "compensating_controls" and f["contribution"] < 0 for f in lo.factors)
+
+
+def _flat_estate(n: int) -> tuple[list[AssetCtx], list[VulnCtx], dict[str, str]]:
+    zones = {"Internet": "internet", "DMZ": "external_dmz", "App": "application_dmz", "LAN": "corporate", "DB": "database"}
+    names = ["DMZ", "App", "LAN", "DB"]
+    assets, vulns = [], []
+    for i in range(n):
+        z = names[i % 4]
+        assets.append(AssetCtx(str(i), f"h{i}", f"10.{i % 4}.{i // 256}.{i % 256}", z, zones[z], 3, z == "DMZ", [("tcp", 443)]))
+        vulns.append(VulnCtx(f"v{i}", str(i), "x", "high", port=443))
+    return assets, vulns, zones
+
+
+def test_any_to_any_rule_does_not_explode():
+    """Regression: exhaustive path enumeration took 49 s at 40 assets and never
+    finished at 80 with a single any-to-any rule."""
+    import time
+
+    assets, vulns, zones = _flat_estate(400)
+    flows = [FlowCtx(True, [], True, [], None, None, None)]
+    for hubs in (False, True):
+        t = time.monotonic()
+        eng = CorrelationEngine(assets, vulns, flows, zones, flow_hubs=hubs)
+        scen = eng.scenarios()
+        assert time.monotonic() - t < 20
+        assert len(scen) == 400  # any-to-any makes every asset an internet entry; one scenario each
+        assert all(len(s.path) <= eng.max_depth + 1 for s in scen)
+
+
+def test_same_zone_pivot_is_inferred():
+    zones = {"Internet": "internet", "DMZ": "external_dmz", "DB": "database"}
+    assets = [
+        AssetCtx("e", "edge", "10.0.0.1", "DMZ", "external_dmz", 3, True, [("tcp", 443)]),
+        AssetCtx("p", "pivot", "10.0.0.2", "DMZ", "external_dmz", 3, False, [("tcp", 22)]),
+    ]
+    vulns = [VulnCtx("v1", "e", "rce", "critical", port=443), VulnCtx("v2", "p", "ssh", "high", port=22)]
+    # Only the pivot host may talk to the database.
+    flows = [FlowCtx(False, ["10.0.0.2/32"], False, ["10.9.0.0/24"], None, ["DB"], [("tcp", 5432, 5432)])]
+    eng = CorrelationEngine(assets, vulns, flows, zones)
+    paths = eng.attack_paths()
+    assert ["internet", "asset:e", "asset:p", "zone:DB"] in paths
+    assert eng._best_edge("asset:e", "asset:p")["evidence_type"] == "inferred"
+    assert CorrelationEngine(assets, vulns, flows, zones, model_intra_zone=False).attack_paths() == []

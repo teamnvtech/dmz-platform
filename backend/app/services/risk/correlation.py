@@ -18,6 +18,7 @@ import networkx as nx
 from app.services.firewall.zones import SENSITIVE_TYPES
 from app.services.risk.scoring import RiskInput, score
 
+EVIDENCE_RANK = {"observed": 3, "configured": 2, "documented": 1, "inferred": 0}
 SEV_RANK = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
 
 
@@ -117,6 +118,10 @@ class CorrelationEngine:
         zone_types: dict[str, str],
         nat: list[NatCtx] | None = None,
         max_depth: int = 4,
+        max_paths: int = 5000,
+        alternates_per_entry: int = 3,
+        flow_hubs: bool | None = None,
+        model_intra_zone: bool = True,
     ) -> None:
         self.assets = {a.id: a for a in assets}
         self.vulns: dict[str, list[VulnCtx]] = {}
@@ -127,6 +132,10 @@ class CorrelationEngine:
         self.internet_zones = {z for z, t in zone_types.items() if t == "internet"}
         self.nat = [(list(map(ipaddress.ip_network, n.original)), list(map(ipaddress.ip_network, n.translated))) for n in (nat or [])]
         self.max_depth = max_depth
+        self.max_paths = max_paths
+        self.alternates_per_entry = alternates_per_entry
+        self.model_intra_zone = model_intra_zone
+        self.truncated = False
         self.graph = nx.MultiDiGraph()
         self._ip = {a.id: ipaddress.ip_address(a.ip) for a in assets}
         # Large environments: an attacker can only move on from an asset with an
@@ -135,6 +144,13 @@ class CorrelationEngine:
         # graph just omits edges no path can use (65k assets would otherwise mean
         # billions of pairs). Small environments keep every edge for the topology view.
         self.pruned = len(assets) > PRUNE_ABOVE_ASSETS
+        # Flow hubs keep the graph linear in size; direct asset-to-asset edges
+        # are only needed for the topology view of small environments.
+        self.flow_hubs = self.pruned if flow_hubs is None else flow_hubs
+        self._hot_by_zone: dict[str, list[str]] = {}
+        for a in assets:
+            if a.zone and any(SEV_RANK.get(v.severity, 0) >= 2 for v in self.vulns.get(a.id, [])):
+                self._hot_by_zone.setdefault(a.zone, []).append(a.id)
 
     # ----------------------------------------------------------- matching
     def _src_matches(self, f: FlowCtx, a: AssetCtx) -> bool:
@@ -201,9 +217,20 @@ class CorrelationEngine:
             reachers = [a for group in ranked.values() for _, a in group]  # every exploitable asset can still reach a zone
         else:
             hot, movers, reachers = None, everyone, everyone
-        for f in self.flows:
+        if self.pruned and self.flow_hubs:
+            # With flow hubs the graph stays linear, so every exploitable asset
+            # can move laterally; the per-zone cap only applies without hubs.
+            movers = reachers
+            hot = {a.id for a in movers}
+        for i, f in enumerate(self.flows):
             entry = self._src_is_internet(f)
             srcs = [a for a in movers if self._src_matches(f, a)]
+            # Large environments route asset-to-asset movement through one hub
+            # node per flow (src -> flow -> dst): edges grow with srcs + dsts
+            # instead of srcs x dsts, which is what made broad any-to-any rules
+            # with thousands of vulnerable assets build millions of edges.
+            hub = f"flow:{i}" if self.flow_hubs else None
+            hub_used = False
             for dst in everyone:
                 if not self._dst_matches(f, dst):
                     continue
@@ -221,10 +248,28 @@ class CorrelationEngine:
                     g.add_edge("internet", f"asset:{dst.id}", **attrs)
                 if hot is not None and dst.id not in hot:
                     continue
+                if hub is not None:
+                    if srcs:
+                        if not hub_used:
+                            g.add_node(hub, kind="flow", label=str(f.reference.get("rule_id", hub)))
+                            hub_used = True
+                        g.add_edge(hub, f"asset:{dst.id}", **attrs)
+                    continue
                 for src in srcs:
                     if src.id != dst.id and src.zone != dst.zone:
                         g.add_edge(f"asset:{src.id}", f"asset:{dst.id}", **attrs)
             zone_srcs = srcs if reachers is movers else [a for a in reachers if self._src_matches(f, a)]
+            if hub_used:
+                for src in srcs:
+                    g.add_edge(
+                        f"asset:{src.id}",
+                        hub,
+                        ports=[],
+                        evidence_type=f.evidence_type,
+                        confidence=f.confidence,
+                        reference=f.reference,
+                        fw=f.firewall_finding_ids,
+                    )
             for z in self._sensitive_dst_zones(f):
                 for src in zone_srcs:
                     if src.zone != z:
@@ -248,34 +293,177 @@ class CorrelationEngine:
         return [v for v in vs if v.port is None]
 
     def _best_edge(self, u: str, v: str) -> dict[str, Any]:
-        rank = {"observed": 3, "configured": 2, "documented": 1, "inferred": 0}
         edges = list(self.graph.get_edge_data(u, v).values())
-        return max(edges, key=lambda e: rank.get(e["evidence_type"], 0))
+        return max(edges, key=lambda e: EVIDENCE_RANK.get(e["evidence_type"], 0))
 
     # ------------------------------------------------------------ analysis
+    def _edge_ports(self, u: str, v: str) -> list[int]:
+        data = self.graph.get_edge_data(u, v)
+        if data is None:  # implicit same-zone hop
+            return [0]
+        return sorted({p for e in data.values() for p in e["ports"]})
+
+    def _distances_to(self, zone: str, compromise: bool) -> tuple[dict[str, int], dict[str, str]]:
+        """Reverse breadth-first search from one sensitive zone: for every node
+        that can reach it through exploitable hops, the number of asset hops
+        left and the next node to take. One pass costs O(nodes + edges), so the
+        whole analysis is linear in graph size per sensitive zone, instead of
+        enumerating every simple path (exponential with broad any-to-any rules).
+
+        Flow hub nodes are pass-through (no extra hop). Assets in the same zone
+        can reach each other without crossing a firewall; those hops are
+        implicit (not stored as n^2 edges) and become `inferred` edges only when
+        a reported path uses them."""
+        g = self.graph
+        dist: dict[str, int] = {}
+        nxt: dict[str, str] = {}
+        level: list[str] = []
+        znode = f"zone:{zone}"
+        if compromise:  # targets: exploitable assets inside the zone
+            for aid in self._hot_by_zone.get(zone, []):
+                dist[f"asset:{aid}"] = 0
+                level.append(f"asset:{aid}")
+        elif g.has_node(znode):  # target: permitted access into the zone
+            dist[znode] = 0
+            level.append(znode)
+        zones_done: set[str] = set()
+        d = 0
+        while level and d <= self.max_depth:
+            new_level: list[str] = []
+            queue = list(level)
+            while queue:
+                v = queue.pop()
+                for u, _ in g.in_edges(v):
+                    if u in dist or u == "internet":
+                        continue
+                    if v.startswith("asset:") and not self._exploitable(v.split(":", 1)[1], self._edge_ports(u, v)):
+                        continue
+                    if u.startswith("flow:"):
+                        dist[u], nxt[u] = d, v
+                        queue.append(u)  # same level: a hub is not a hop
+                    else:
+                        dist[u], nxt[u] = d + 1, v
+                        new_level.append(u)
+                if self.model_intra_zone and v.startswith("asset:"):
+                    z = self.assets[v.split(":", 1)[1]].zone
+                    if z and z not in zones_done and v.split(":", 1)[1] in self._hot_by_zone.get(z, []):
+                        zones_done.add(z)
+                        for o in self._hot_by_zone.get(z, []):
+                            node = f"asset:{o}"
+                            if node not in dist:
+                                dist[node], nxt[node] = d + 1, v
+                                new_level.append(node)
+            level = new_level
+            d += 1
+        return dist, nxt
+
+    def _materialize(self, u: str, v: str, via: str | None) -> None:
+        """Store a direct u -> v edge for a hop the reported path takes through a
+        flow hub or an implicit same-zone hop, so scenarios cite real evidence."""
+        if self.graph.has_edge(u, v):
+            return
+        if via is not None:
+            e = max(self.graph.get_edge_data(via, v).values(), key=lambda x: EVIDENCE_RANK.get(x["evidence_type"], 0))
+            self.graph.add_edge(u, v, **{k: e[k] for k in ("ports", "evidence_type", "confidence", "reference", "fw")})
+        else:
+            self.graph.add_edge(
+                u,
+                v,
+                ports=[0],
+                evidence_type="inferred",
+                confidence="low",
+                reference={"source": "same network zone (no firewall between these assets is modeled)"},
+                fw=[],
+            )
+
     def attack_paths(self) -> list[list[str]]:
+        """Shortest attack path from each internet entry asset to each sensitive
+        zone it can reach through exploitable hops (at most `max_paths` overall;
+        `truncated` is set when that limit is hit)."""
         g = self.graph if self.graph.number_of_nodes() else self.build()
+        self.truncated = False
+        entries = []
+        for _, e in sorted(set(g.out_edges("internet"))):
+            if e.startswith("asset:") and self._exploitable(e.split(":", 1)[1], self._edge_ports("internet", e)):
+                entries.append(e)
+        if not entries:
+            return []
         results: list[list[str]] = []
-
-        def dfs(node: str, path: list[str]) -> None:
-            if len(path) > self.max_depth + 1:
-                return
-            for nxt in {v for _, v in g.out_edges(node)}:
-                if nxt in path:
-                    continue
-                if nxt.startswith("zone:"):
-                    results.append(path + [nxt])
-                    continue
-                aid = nxt.split(":", 1)[1]
-                ports = sorted({p for e in g.get_edge_data(node, nxt).values() for p in e["ports"]})
-                a = self.assets[aid]
-                if self._exploitable(aid, ports):
-                    if a.zone_type in SENSITIVE_TYPES and len(path) > 1:
-                        results.append(path + [nxt])
-                    dfs(nxt, path + [nxt])
-
-        dfs("internet", ["internet"])
+        # Per sensitive zone, two searches: the shortest path that ends by
+        # compromising an exploitable asset in the zone, and the shortest path
+        # that merely has permitted access into it. Both are reported when they
+        # differ; the first is the stronger evidence.
+        for zone in sorted(z for z, t in self.zone_types.items() if t in SENSITIVE_TYPES):
+            for compromise in (True, False):
+                dist, nxt = self._distances_to(zone, compromise)
+                for e in entries:
+                    if dist.get(e, 0) == 0:  # unreachable, or the entry is already a target
+                        continue
+                    for first in self._first_hops(e, dist):
+                        path = self._walk(e, first, nxt)
+                        if path is None or path in results:
+                            continue
+                        results.append(path)
+                        if len(results) >= self.max_paths:
+                            self.truncated = True
+                            return results
         return results
+
+    def _first_hops(self, e: str, dist: dict[str, int]) -> list[tuple[str, str | None]]:
+        """Up to `alternates_per_entry` distinct next hops from entry `e` that lead
+        on to the target, nearest first, so a scenario shows both the direct
+        route and routes through other compromisable assets."""
+        g = self.graph
+        found: list[tuple[int, str, str | None]] = []
+        for s in g.successors(e):
+            if len(found) >= 4 * self.alternates_per_entry:
+                break
+            hops = [(t, s) for t in g.successors(s)] if s.startswith("flow:") else [(s, None)]
+            for t, via in hops:
+                if t not in dist or t == e:
+                    continue
+                if t.startswith("asset:") and not self._exploitable(t.split(":", 1)[1], self._edge_ports(via or e, t)):
+                    continue
+                found.append((dist[t], t, via))
+                if len(found) >= 4 * self.alternates_per_entry:
+                    break
+        ez = self.assets[e.split(":", 1)[1]].zone
+        if self.model_intra_zone and ez:
+            n = 0
+            for o in self._hot_by_zone.get(ez, []):
+                t = f"asset:{o}"
+                if t != e and t in dist:
+                    found.append((dist[t], t, None))
+                    n += 1
+                    if n >= 4 * self.alternates_per_entry:
+                        break
+        found.sort(key=lambda x: (x[0], x[1]))
+        seen: set[str] = set()
+        out: list[tuple[str, str | None]] = []
+        for _, t, via in found:
+            if t not in seen:
+                seen.add(t)
+                out.append((t, via))
+            if len(out) >= self.alternates_per_entry:
+                break
+        return out
+
+    def _walk(self, e: str, first: tuple[str, str | None], nxt: dict[str, str]) -> list[str] | None:
+        t, via = first
+        self._materialize(e, t, via)
+        path, via, node = ["internet", e, t], None, t
+        while node in nxt:
+            step = nxt[node]
+            if step.startswith("flow:"):
+                via = step
+            else:
+                if step in path:
+                    return None
+                self._materialize(path[-1], step, via)
+                path.append(step)
+                via = None
+            node = step
+        return path
 
     def scenarios(self) -> list[Scenario]:
         """One scenario per internet entry asset, built from its highest-risk

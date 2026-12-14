@@ -139,14 +139,14 @@ def export_assets(environment_id: uuid.UUID, p: Principal = Depends(require(READ
 
 
 @router.post("/assets/import")
-async def import_assets(
+def import_assets(
     environment_id: uuid.UUID = Form(...),
     file: UploadFile = File(...),
     p: Principal = Depends(require(WRITE)),
     db: Session = Depends(get_db),
 ) -> dict:
     get_environment(db, p, environment_id)
-    raw = await file.read(get_settings().max_upload_bytes + 1)
+    raw = file.file.read(get_settings().max_upload_bytes + 1)
     if len(raw) > get_settings().max_upload_bytes:
         raise DomainError("File too large")
     zones = {z.name.lower(): z.id for z in db.scalars(select(NetworkZone).where(NetworkZone.environment_id == environment_id))}

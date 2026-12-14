@@ -208,7 +208,7 @@ def run_environment_analysis(db: Session, environment_id: uuid.UUID) -> dict[str
                 f.confidence,
             )
         )
-    engine = CorrelationEngine(actx, vctx, flows, {z.name: z.zone_type.value for z in zones.values()}, nats)
+    engine = CorrelationEngine(actx, vctx, flows, {z.name: z.zone_type.value for z in zones.values()}, nats, flow_hubs=True)
     engine.build()
     # Assets the firewall policy (or observed connectivity) exposes to the
     # Internet are flagged so inventory and dashboards reflect configured reality.

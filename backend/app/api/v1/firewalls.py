@@ -59,13 +59,13 @@ def delete_fw(firewall_id: uuid.UUID, p: Principal = Depends(require(WRITE)), db
 
 
 @router.post("/{firewall_id}/configurations", status_code=201)
-async def upload_config(
+def upload_config(
     firewall_id: uuid.UUID, file: UploadFile = File(...), p: Principal = Depends(require(WRITE)), db: Session = Depends(get_db)
 ) -> dict:
     """Configuration files are untrusted input: size-limited, parsed without
     executing anything (XML via defusedxml), and stored encrypted."""
     d = scoped(db, p, FirewallDevice, firewall_id, "Firewall")
-    data = await file.read(get_settings().max_upload_bytes + 1)
+    data = file.file.read(get_settings().max_upload_bytes + 1)
     if len(data) > get_settings().max_upload_bytes:
         raise DomainError("Configuration file too large")
     result = import_configuration(db, d, file.filename or "config", data, p.user.id)

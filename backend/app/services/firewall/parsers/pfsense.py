@@ -8,6 +8,7 @@ from xml.etree.ElementTree import Element  # noqa: S405
 from defusedxml import ElementTree as SafeET
 
 from app.services.firewall.model import (
+    MAX_GROUP_DEPTH,
     AddressSet,
     InterfaceInfo,
     ManagementAccess,
@@ -56,23 +57,32 @@ class PfSenseParser(FirewallParser):
         for a in root.findall("aliases/alias"):
             aliases[(a.findtext("name") or "").strip()] = ((a.findtext("type") or "").strip(), (a.findtext("address") or "").split())
 
+        alias_cache: dict[str, AddressSet] = {}
+        alias_stack: set[str] = set()
+
         def alias_addrs(name: str, depth: int = 0) -> AddressSet:
+            if name in alias_cache:
+                return alias_cache[name].copy()
             typ, vals = aliases[name]
             out = AddressSet(labels=[name])
             if typ not in {"host", "network"}:
                 out.unresolved.append(f"{typ} alias {name}")
                 return out
-            for v in vals:
-                if v in aliases and depth < 10:
-                    sub = alias_addrs(v, depth + 1)
-                    out.networks += sub.networks
-                    out.unresolved += sub.unresolved
+            if name in alias_stack or depth > MAX_GROUP_DEPTH:
+                out.unresolved.append(f"alias {name} (circular or too deeply nested)")
+                return out
+            alias_stack.add(name)
+            for v in dict.fromkeys(vals):
+                if v in aliases:
+                    out.merge(alias_addrs(v, depth + 1))
                     continue
                 try:
                     out.add_cidr(v)
                 except ValueError:
                     out.unresolved.append(v)
-            return out
+            alias_stack.discard(name)
+            alias_cache[name] = out
+            return out.copy()
 
         def endpoint(node: Element | None, unc: list[str]) -> AddressSet:
             if node is None or node.find("any") is not None:

@@ -71,8 +71,9 @@ def collect_device(
         )
         # The management address must be inside an approved, unexpired scope,
         # exactly like a scan target (hostnames: every resolved address).
-        validate_target(active_scope(scope_row), settings.host, resolver)
-        filename, data = collect(device.vendor, settings, transport=transport)
+        target = validate_target(active_scope(scope_row), settings.host, resolver)
+        pinned = str(target.networks[0].network_address)  # connect to the checked address, not a fresh lookup
+        filename, data = collect(device.vendor, settings, transport=transport, pinned_ip=pinned)
     except (CollectionError, ScopeViolation) as exc:
         device.last_collection_error = str(exc)[:2000]
         db.commit()

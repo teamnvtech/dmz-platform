@@ -58,3 +58,19 @@ def test_run_bounded_timeout_and_cancel():
     with pytest.raises(PluginError, match="cancelled"):
         run_bounded(["sleep", "5"], 10, lambda: True)
     assert run_bounded(["echo", "hi"], 5, lambda: False).strip() == b"hi"
+
+
+def test_nuclei_runs_without_oast_or_redirects_and_pins_hostnames():
+    from app.services.scope import ScopeDefinition
+
+    scope = ScopeDefinition(["172.20.10.0/24"], ["web.lab"])
+    cmds = get_plugin("nuclei").build_commands(
+        scope, ["https://web.lab:8443/login", "172.20.10.5"], {}, resolver=lambda h: ["172.20.10.10"]
+    )
+    by_host = {("-H" in c and c[c.index("-H") + 1]) or None: (c, t) for c, t in cmds}
+    for cmd, _ in cmds:
+        assert "-no-interactsh" in cmd and "-disable-redirects" in cmd
+    cmd, targets = by_host["Host: web.lab"]
+    assert targets == "https://172.20.10.10:8443/login"  # Nuclei never resolves the name itself
+    assert cmd[cmd.index("-sni") + 1] == "web.lab"
+    assert by_host[None][1] == "172.20.10.5"

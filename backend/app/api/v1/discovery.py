@@ -132,7 +132,7 @@ def plugins(p: Principal = Depends(require(READ))) -> list[dict]:
 
 
 @router.post("/imports")
-async def import_results(
+def import_results(
     environment_id: uuid.UUID = Form(...),
     plugin: str = Form(...),
     file: UploadFile = File(...),
@@ -146,7 +146,7 @@ async def import_results(
     'discovered' and unauthorized until confirmed. When uploading many files,
     pass analyze=false on all but the last to re-run correlation only once."""
     get_environment(db, p, environment_id)
-    raw = await file.read(get_settings().max_upload_bytes + 1)
+    raw = file.file.read(get_settings().max_upload_bytes + 1)
     if len(raw) > get_settings().max_upload_bytes:
         raise DomainError("File too large")
     try:

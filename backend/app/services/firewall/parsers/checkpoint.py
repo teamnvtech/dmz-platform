@@ -7,7 +7,15 @@ import ipaddress
 import json
 from typing import Any
 
-from app.services.firewall.model import AddressSet, NormalizedRule, ParsedConfig, ServiceSpec, parse_port_token
+from app.services.firewall.model import (
+    MAX_GROUP_DEPTH,
+    AddressSet,
+    NormalizedRule,
+    ParsedConfig,
+    ServiceSpec,
+    parse_port_token,
+    unique_specs,
+)
 from app.services.firewall.parsers.base import ConfigParseError, FirewallParser
 
 
@@ -33,6 +41,9 @@ class CheckPointParser(FirewallParser):
         def obj(ref: Any) -> dict[str, Any]:
             return ref if isinstance(ref, dict) else objs.get(ref, {"name": str(ref), "type": "unknown"})
 
+        addr_cache: dict[str, AddressSet] = {}
+        addr_stack: set[str] = set()
+
         def addrs(refs: list[Any], depth: int = 0) -> AddressSet:
             out = AddressSet()
             for r in refs:
@@ -51,16 +62,24 @@ class CheckPointParser(FirewallParser):
                             ipaddress.ip_address(o["ipv4-address-first"]), ipaddress.ip_address(o["ipv4-address-last"])
                         ):
                             out.add_cidr(str(n), name)
-                    elif t == "group" and depth < 10:
-                        sub = addrs(o.get("members", []), depth + 1)
-                        out.any |= sub.any
-                        out.networks += sub.networks
-                        out.unresolved += sub.unresolved
+                    elif t == "group":
+                        key = str(o.get("uid") or name)
+                        if key in addr_stack or depth > MAX_GROUP_DEPTH:
+                            out.unresolved.append(f"group {name} (circular or too deeply nested)")
+                        else:
+                            if key not in addr_cache:
+                                addr_stack.add(key)
+                                addr_cache[key] = addrs(o.get("members", []), depth + 1)
+                                addr_stack.discard(key)
+                            out.merge(addr_cache[key])
                     else:
                         out.unresolved.append(f"{t} {name}")
                 except (KeyError, ValueError):
                     out.unresolved.append(name)
             return out
+
+        svc_cache: dict[str, list[ServiceSpec]] = {}
+        svc_stack: set[str] = set()
 
         def services(refs: list[Any], unc: list[str], depth: int = 0) -> list[ServiceSpec]:
             out: list[ServiceSpec] = []
@@ -85,8 +104,16 @@ class CheckPointParser(FirewallParser):
                         unc.append(f"port expression {port!r} not understood")
                 elif t == "service-icmp":
                     out.append(ServiceSpec("icmp"))
-                elif t == "service-group" and depth < 10:
-                    out += services(o.get("members", []), unc, depth + 1)
+                elif t == "service-group":
+                    key = str(o.get("uid") or o.get("name"))
+                    if key in svc_stack or depth > MAX_GROUP_DEPTH:
+                        unc.append(f"service group {o.get('name')} is circular or too deeply nested")
+                        continue
+                    if key not in svc_cache:
+                        svc_stack.add(key)
+                        svc_cache[key] = unique_specs(services(o.get("members", []), unc, depth + 1))
+                        svc_stack.discard(key)
+                    out += svc_cache[key]
                 else:
                     unc.append(f"service type {t} ({o.get('name')}) not modelled")
             return out

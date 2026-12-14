@@ -241,7 +241,7 @@ def update_task(
 
 
 @router.post("/findings/{finding_id}/evidence", status_code=201)
-async def add_evidence(
+def add_evidence(
     finding_id: uuid.UUID,
     file: UploadFile = File(...),
     comment: str = Form(""),
@@ -249,7 +249,7 @@ async def add_evidence(
     db: Session = Depends(get_db),
 ) -> dict:
     f = scoped(db, p, SecurityFinding, finding_id, "Finding")
-    data = await file.read(get_settings().max_upload_bytes + 1)
+    data = file.file.read(get_settings().max_upload_bytes + 1)
     if len(data) > get_settings().max_upload_bytes:
         raise DomainError("File too large")
     a = EvidenceAttachment(

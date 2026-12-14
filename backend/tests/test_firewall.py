@@ -138,3 +138,52 @@ def test_drift_diff():
 def test_malformed_configs_are_rejected(vendor, data):
     with pytest.raises(ConfigParseError):
         get_parser(vendor).parse_bytes(data)
+
+
+def _cyclic(vendor_file: str) -> str:
+    """Sample configs with a group that contains itself 30 times."""
+    text = (FW / vendor_file).read_text()
+    if vendor_file == "cisco-asa.cfg":
+        grp = "object-group network LOOP\n" + " group-object LOOP\n" * 30 + " network-object host 10.0.0.1\n"
+        i = text.index("access-list ")
+        return text[:i] + grp + "access-list OUTSIDE_IN extended permit ip object-group LOOP any\n" + text[i:]
+    if vendor_file == "fortigate.conf":
+        grp = 'config firewall addrgrp\n    edit "LOOP"\n        set member' + ' "LOOP"' * 30 + ' "DMZ_NET"\n    next\nend\n'
+        return text.replace("config firewall policy", grp + "config firewall policy", 1).replace(
+            'set srcaddr "DMZ_NET"', 'set srcaddr "LOOP"', 1
+        )
+    if vendor_file == "paloalto.xml":
+        return text.replace("<member>db-net</member>", "<member>db-net</member>" + "<member>internal-nets</member>" * 30, 1)
+    if vendor_file == "checkpoint.json":
+        return text.replace('"members": ["n-corp", "n-db"]', '"members": ["n-corp", "n-db"' + ', "g-internal"' * 30 + "]", 1)
+    if vendor_file == "pfsense.xml":
+        alias = "<alias><name>LOOP</name><type>host</type><address>" + "LOOP " * 30 + "172.20.10.10</address></alias>"
+        return text.replace("<aliases>", "<aliases>" + alias, 1).replace("<address>WEB01</address>", "<address>LOOP</address>", 1)
+    raise AssertionError(vendor_file)
+
+
+@pytest.mark.parametrize("fname", ["cisco-asa.cfg", "fortigate.conf", "paloalto.xml", "checkpoint.json", "pfsense.xml"])
+def test_circular_groups_are_uncertain_not_exponential(fname):
+    """Regression: a group referencing itself a few times made parsing take
+    minutes (exponential re-expansion), which could freeze the API."""
+    import time
+
+    t = time.monotonic()
+    cfg = get_parser(CASES[fname][0]).parse(_cyclic(fname))
+    assert time.monotonic() - t < 5
+    unresolved = [u for r in cfg.rules for u in r.source.unresolved + r.destination.unresolved]
+    assert any("circular" in u for u in unresolved), unresolved
+
+
+def test_cli_analyze_sarif_and_exit_code(capsys):
+    import json
+
+    from app.cli import main
+
+    rc = main(["analyze", str(FW / "fortigate.conf"), "--zones", str(FW / "zones.json"), "--format", "sarif", "--fail-on", "critical"])
+    sarif = json.loads(capsys.readouterr().out)
+    run = sarif["runs"][0]
+    assert sarif["version"] == "2.1.0" and run["tool"]["driver"]["name"] == "dmzctl"
+    assert run["results"] and {r["ruleId"] for r in run["results"]} <= {r["id"] for r in run["tool"]["driver"]["rules"]}
+    assert all(r["level"] in {"error", "warning", "note"} for r in run["results"])
+    assert rc == (1 if any(r["properties"]["severity"] == "critical" for r in run["results"]) else 0)

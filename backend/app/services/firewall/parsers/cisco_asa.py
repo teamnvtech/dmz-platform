@@ -6,6 +6,7 @@ import ipaddress
 import re
 
 from app.services.firewall.model import (
+    MAX_GROUP_DEPTH,
     AddressSet,
     InterfaceInfo,
     ManagementAccess,
@@ -31,13 +32,24 @@ class _Ctx:
         self.svc_groups: dict[str, tuple[str | None, list[ServiceSpec]]] = {}
         self.svc_objects: dict[str, ServiceSpec] = {}
         self.iface_nets: dict[str, AddressSet] = {}
+        self._group_cache: dict[str, AddressSet] = {}
+        self._group_stack: set[str] = set()
 
     def resolve_group(self, name: str, depth: int = 0) -> AddressSet:
+        """Expand a network object-group. Results are memoized and circular or
+        excessively deep references become uncertainty, so a crafted config
+        cannot make expansion exponential."""
+        if name in self._group_cache:
+            return self._group_cache[name].copy()
         out = AddressSet(labels=[name])
-        if depth > 10 or name not in self.net_groups:
+        if name not in self.net_groups:
             out.unresolved.append(f"object-group {name}")
             return out
-        for kind, val in self.net_groups[name]:
+        if name in self._group_stack or depth > MAX_GROUP_DEPTH:
+            out.unresolved.append(f"object-group {name} (circular or too deeply nested)")
+            return out
+        self._group_stack.add(name)
+        for kind, val in dict.fromkeys(self.net_groups[name]):
             sub = (
                 self.resolve_group(val, depth + 1)
                 if kind == "group"
@@ -45,10 +57,10 @@ class _Ctx:
                 if kind == "object"
                 else AddressSet.of(val)
             )
-            out.any = out.any or sub.any
-            out.networks += sub.networks
-            out.unresolved += sub.unresolved
-        return out
+            out.merge(sub)
+        self._group_stack.discard(name)
+        self._group_cache[name] = out
+        return out.copy()
 
 
 def _take_addr(toks: list[str], i: int, ctx: _Ctx) -> tuple[AddressSet, int]:

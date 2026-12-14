@@ -7,6 +7,7 @@ import shlex
 from typing import Any
 
 from app.services.firewall.model import (
+    MAX_GROUP_DEPTH,
     AddressSet,
     InterfaceInfo,
     ManagementAccess,
@@ -15,6 +16,7 @@ from app.services.firewall.model import (
     ParsedConfig,
     ServiceSpec,
     parse_port_token,
+    unique_specs,
 )
 from app.services.firewall.parsers.base import ConfigParseError, FirewallParser
 
@@ -155,17 +157,25 @@ class FortiGateParser(FirewallParser):
                 NatRule(f"vip {name}", "static", ext, mapped, svcs, interfaces=v.get("extintf", []), description=_first(v, "comment"))
             )
 
+        addr_cache: dict[str, AddressSet] = {}
+        stack: set[str] = set()
+
         def resolve(name: str, depth: int = 0) -> AddressSet:
             if name in addrs:
                 return addrs[name]
-            if name in groups and depth < 10:
+            if name in addr_cache:
+                return addr_cache[name].copy()
+            if name in groups:
                 out = AddressSet(labels=[name])
-                for m in groups[name]:
-                    s = resolve(m, depth + 1)
-                    out.any |= s.any
-                    out.networks += s.networks
-                    out.unresolved += s.unresolved
-                return out
+                if name in stack or depth > MAX_GROUP_DEPTH:
+                    out.unresolved.append(f"{name} (circular or too deeply nested group)")
+                    return out
+                stack.add(name)
+                for m in dict.fromkeys(groups[name]):
+                    out.merge(resolve(m, depth + 1))
+                stack.discard(name)
+                addr_cache[name] = out
+                return out.copy()
             return AddressSet(unresolved=[name], labels=[name])
 
         services: dict[str, list[ServiceSpec]] = dict(PREDEFINED)
@@ -184,11 +194,23 @@ class FortiGateParser(FirewallParser):
             services[name] = specs
         svc_groups = {n: o.get("member", []) for n, o in tree.get("firewall service group", {}).items()}
 
+        svc_cache: dict[str, list[ServiceSpec]] = {}
+        svc_stack: set[str] = set()
+
         def svc(name: str, unc: list[str], depth: int = 0) -> list[ServiceSpec]:
             if name in services:
                 return services[name]
-            if name in svc_groups and depth < 10:
-                return [s for m in svc_groups[name] for s in svc(m, unc, depth + 1)]
+            if name in svc_cache:
+                return svc_cache[name]
+            if name in svc_groups:
+                if name in svc_stack or depth > MAX_GROUP_DEPTH:
+                    unc.append(f"service group {name} is circular or too deeply nested")
+                    return []
+                svc_stack.add(name)
+                out = unique_specs([s for m in dict.fromkeys(svc_groups[name]) for s in svc(m, unc, depth + 1)])
+                svc_stack.discard(name)
+                svc_cache[name] = out
+                return out
             unc.append(f"service {name} not defined in export")
             return []
 
