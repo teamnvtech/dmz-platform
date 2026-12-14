@@ -23,6 +23,8 @@ from app.services.scope import ScopeDefinition, validate_targets
 PROFILES: dict[str, list[str]] = {
     # Host discovery only (ICMP/TCP ping), no port scan.
     "discovery": ["-sn"],
+    # TCP connect scan of the 100 most common ports, no version detection. For very large ranges.
+    "quick": ["-sT", "--top-ports", "100"],
     # TCP connect scan of the top 1000 ports with light version detection.
     "standard": ["-sT", "-sV", "--version-light", "--top-ports", "1000"],
     # All TCP ports with version detection. Still connect-scan only (no raw packets, no scripts).

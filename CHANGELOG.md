@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Range simulator for the load-test estate (`lab/docker-compose.loadtest.yml`,
+  `lab/rangesim/`): an internal Docker network for `10.50.0.0/16` where one container answers
+  for every address with per-host open and closed ports, so real discovery scans of 65,000+
+  hosts stay on the machine. `lab/loadtest.py scope` creates and approves the matching scope.
+- Discovery profile `quick` (top 100 TCP ports, no version detection) for very large ranges.
+
 ## [0.2.0] - 2026-12-14
 
 ### Security

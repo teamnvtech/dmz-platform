@@ -71,3 +71,22 @@ existing environment instead of a separate "Load Test" one.
 
 `generate` also writes `assets.csv` (every generated asset) and `run` writes `results.json`
 with the time of each step.
+
+### Scanning the load-test range for real
+
+The imported assets are data, not hosts, so a real scan of `10.50.0.0/16` would find nothing
+and its probes would follow the default route off the machine. To scan it for real and keep
+every packet local, start the range simulator:
+
+```bash
+docker compose -f docker-compose.yml -f lab/docker-compose.lab.yml -f lab/docker-compose.loadtest.yml up -d
+python3 lab/loadtest.py scope --environment "DMZ Lab" --email admin@example.com --password '...'
+```
+
+`lab_loadtest` is an internal Docker network (no route out). One container, `range-sim`,
+answers for every address in it with the same open ports as the generated asset list; closed
+ports are refused like on a real host. `range-route` adds one route inside the scanner's
+network namespace so the range is reached through `range-sim`. Then start discovery from the
+Assets page: tick "Scan the entire approved scope" or enter `10.50.0.0/16`, and use the
+"Top 100 TCP ports" profile for a full pass in minutes. The 16 addresses in
+`10.50.255.240/28` are used by the containers themselves and are not simulated.
