@@ -83,7 +83,36 @@ dmzctl analyze edge-asa.cfg --format json > findings.json
 ```
 
 `dmzctl analyze` needs no database. It exits non-zero when findings at or above `--fail-on` exist,
-so it can gate firewall change requests in a pipeline.
+so it can gate firewall change requests in a pipeline. `--format sarif` writes SARIF for GitHub
+code scanning.
+
+### GitHub Action: audit firewall-as-code on every pull request
+
+```yaml
+permissions:
+  contents: read
+  security-events: write   # only needed to upload SARIF
+jobs:
+  firewall-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: teamnvtech/dmz-platform@v0.2.0
+        with:
+          config: firewalls/edge-fw01.conf
+          zones: firewalls/zones.json   # optional, enables segmentation checks
+          fail-on: high
+      - uses: github/codeql-action/upload-sarif@v4
+        if: always()
+        with:
+          sarif_file: dmzctl.sarif
+```
+
+### Prebuilt images
+
+Each release publishes amd64 and arm64 images to GitHub Container Registry:
+`ghcr.io/teamnvtech/dmz-platform-backend`, `-scanner` and `-frontend`, tagged with the version
+and `latest`. SBOMs and checksums are attached to the [release](https://github.com/teamnvtech/dmz-platform/releases).
 
 ## Safety model
 
@@ -95,6 +124,9 @@ This is a security tool that can send network traffic, so the defaults are conse
 - **Non-destructive by default.** Nmap runs TCP connect scans without NSE scripts and with a rate
   cap. Nuclei runs exclude `dos`, `intrusive`, `fuzz` and `bruteforce` templates.
   Connectivity validation is a single TCP connect.
+- **No traffic leaves your network on its own.** Nuclei runs with out-of-band (interactsh)
+  testing and redirects disabled, and every scanner and configuration pull connects to the exact
+  address that passed the scope check, so a DNS change cannot redirect it.
 - **Scanning is isolated** in a separate worker (`scanner-worker`) that you place where it may
   reach approved targets. The API and web UI never touch target networks.
 - **Untrusted input is treated as hostile.** Uploaded configs and reports are size-limited,

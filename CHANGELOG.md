@@ -6,7 +6,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
+### Security
+- Nuclei runs always pass `-no-interactsh` and `-disable-redirects`: out-of-band templates no
+  longer call public interactsh servers with details of your targets, and HTTP templates can no
+  longer follow redirects to hosts that were never scope-checked.
+- Nuclei URL targets with a hostname are pinned to the addresses that passed the scope check
+  (the name is sent as the Host header and TLS SNI), so Nuclei never resolves names itself.
+- Live firewall collection connects to the management address that passed the scope check
+  instead of resolving the hostname again (DNS rebinding), keeps the hostname for TLS
+  verification, and stops reading a response as soon as it exceeds the size limit.
+- Firewall parsers (Cisco ASA, FortiGate, PAN-OS, Check Point, pfSense/OPNsense) expand nested
+  groups once (memoized) and report circular or over-deep references as uncertainty. A small
+  configuration with a self-referencing group could previously take minutes to parse.
+- Upload endpoints (firewall configurations, scanner imports, asset CSV, evidence, intelligence
+  files) run in the worker thread pool instead of the API event loop, so one slow upload can no
+  longer stall every other request.
+
 ### Added
+- Same-zone lateral movement: assets in one zone can reach each other without crossing the
+  firewall, so attack paths now include pivots inside a zone as low-confidence `inferred` hops.
+- `dmzctl analyze --format sarif` for GitHub code scanning and other SARIF viewers.
+- Reusable GitHub Action (`uses: teamnvtech/dmz-platform@v0.2.0`) that audits a firewall
+  configuration in CI, fails on a chosen severity and writes SARIF.
+- Release workflow: multi-arch (amd64, arm64) images on GHCR
+  (`ghcr.io/teamnvtech/dmz-platform-{backend,scanner,frontend}`), the dmzctl package, SBOMs and
+  checksums attached to each GitHub release.
 - Live firewall configuration collection over read-only management APIs (PAN-OS, FortiOS,
   Check Point, ASA REST API, OPNsense, generic HTTPS), on demand and daily, scope-enforced,
   with encrypted credentials and unchanged-config detection.
@@ -28,6 +54,13 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 - Bulk ingest: scanner results are matched and written in batches (65,535 assets in about
   25 seconds on a laptop-class machine, previously minutes per 8,000).
+- Attack-path search is linear in the size of the graph: one reverse breadth-first search per
+  sensitive zone, reporting the shortest compromise path and the shortest access path from each
+  internet entry point (plus up to three alternates through other assets), instead of
+  enumerating every simple path. With one any-to-any rule, 40 vulnerable assets took 49 s and 80
+  never finished; 65,000 now take about 10 s. Results are capped at 5,000 paths.
+- Analysis routes asset-to-asset movement through one hub node per firewall flow, so the graph
+  grows with sources plus destinations instead of their product.
 - Correlation prunes asset-to-asset edges in environments above 2,000 assets so analysis
   stays bounded; assets with exploitable findings are always kept.
 - The topology view draws the most exposed assets per zone and shows a count of the rest.
@@ -38,7 +71,8 @@ All notable changes to this project are documented here. The format follows
   dashboard chart.
 - Analysis no longer fails above 65,535 assets in one environment (PostgreSQL bind-parameter
   limit) and stays bounded when a large estate shares an environment with permissive firewall
-  rules: lateral movement is modelled between the 15 most severe exploitable assets per zone.
+  rules (flow hubs keep every exploitable asset in the attack graph; without hubs, lateral
+  movement is limited to the 15 most severe exploitable assets per zone).
 - Two analysis runs for the same environment no longer collide (per-environment lock).
 - Repeated analysis runs give the same result: exposure derived by one run is no longer an
   input to the next, and is cleared when the policy stops exposing the asset.
@@ -63,3 +97,7 @@ First public release of the Community Edition.
 - Multi-tenant RBAC, OIDC, account lockout, refresh-token rotation, encryption at rest,
   append-only audit log, finding lifecycle and remediation tracking.
 - React web UI, REST API with OpenAPI, `dmzctl` CLI, Docker Compose deployment and demo lab.
+
+[Unreleased]: https://github.com/teamnvtech/dmz-platform/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/teamnvtech/dmz-platform/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/teamnvtech/dmz-platform/releases/tag/v0.1.0

@@ -16,7 +16,7 @@ from app.core.logging import configure_logging
 from app.services.seed import bootstrap
 
 log = logging.getLogger("dmz.api")
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 
 @asynccontextmanager

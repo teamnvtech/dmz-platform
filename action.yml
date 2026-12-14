@@ -1,0 +1,67 @@
+name: DMZ firewall audit (dmzctl)
+description: >-
+  Audit a firewall configuration with dmzctl from the DMZ Security Posture Platform
+  (Community Edition) and fail the job on findings at or above a severity.
+  Optionally writes SARIF for GitHub code scanning.
+branding:
+  icon: shield
+  color: blue
+inputs:
+  config:
+    description: Path to the firewall configuration (Cisco ASA, FortiGate, PAN-OS XML, Check Point JSON, pfSense/OPNsense XML, iptables-save, nft list ruleset).
+    required: true
+  vendor:
+    description: Vendor parser to use. Detected automatically when empty.
+    required: false
+    default: ""
+  zones:
+    description: Optional zones JSON (see samples/firewalls/zones.json) for segmentation checks.
+    required: false
+    default: ""
+  fail-on:
+    description: Fail when a finding at or above this severity exists (critical, high, medium, low, info).
+    required: false
+    default: high
+  sarif-file:
+    description: Where to write a SARIF report (empty to skip). Upload it with github/codeql-action/upload-sarif.
+    required: false
+    default: dmzctl.sarif
+  python-version:
+    description: Python version used to run dmzctl.
+    required: false
+    default: "3.13"
+outputs:
+  exit-code:
+    description: dmzctl's exit code (0 = no findings at or above fail-on).
+    value: ${{ steps.analyze.outputs.exit-code }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v6
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: Install dmzctl
+      shell: bash
+      run: python -m pip install --quiet "${GITHUB_ACTION_PATH}/backend"
+    - name: Analyze
+      id: analyze
+      shell: bash
+      env:
+        CONFIG: ${{ inputs.config }}
+        VENDOR: ${{ inputs.vendor }}
+        ZONES: ${{ inputs.zones }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        SARIF: ${{ inputs.sarif-file }}
+      run: |
+        args=("$CONFIG" --fail-on "$FAIL_ON")
+        [ -n "$VENDOR" ] && args+=(--vendor "$VENDOR")
+        [ -n "$ZONES" ] && args+=(--zones "$ZONES")
+        if [ -n "$SARIF" ]; then
+          dmzctl analyze "${args[@]}" --format sarif > "$SARIF" || true
+        fi
+        set +e
+        dmzctl analyze "${args[@]}" --min-severity "$FAIL_ON"
+        code=$?
+        set -e
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        exit $code
