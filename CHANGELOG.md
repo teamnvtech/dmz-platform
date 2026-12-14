@@ -6,10 +6,6 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Fixed
-- Exposure path grouping keys on the most severe vulnerability of the entry asset, so an asset
-  with an extra, lesser finding is no longer split out of its group.
-
 ## [0.3.0] - 2026-12-14
 
 ### Upgrade notes
@@ -56,6 +52,8 @@ Fixes from the 0.2.0 security review.
 - actions/checkout, setup-python and setup-node v7.
 
 ### Fixed
+- Exposure path grouping keys on the most severe vulnerability of the entry asset, so an asset
+  with an extra, lesser finding is no longer split out of its group.
 - The release workflow signs in to GHCR before generating image SBOMs, so the
   `assets` job works while the packages are still private.
 
