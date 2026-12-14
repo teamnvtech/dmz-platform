@@ -51,6 +51,10 @@ export interface FindingDetail {
 export interface Firewall {
   id: string; environment_id: string; vendor: string; hostname: string; model: string; management_ip: string;
   configuration_version: number; last_imported_at: string | null;
+  last_collected_at: string | null; last_collection_error: string;
+}
+export interface FirewallConnection {
+  url?: string; username?: string; method?: string; verify_tls?: boolean; scope_id?: string; has_secret: boolean; methods: string[];
 }
 export interface Rule {
   id: string; sequence: number; rule_identifier: string; rule_set: string; source: string[]; destination: string[];

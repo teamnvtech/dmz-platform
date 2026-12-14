@@ -13,7 +13,7 @@ while letting parsers, engines and plugins be tested and reused on their own.
 | `backend` | FastAPI, SQLAlchemy 2, Pydantic 2 | REST API, authentication, RBAC, tenancy, validation |
 | `worker` | Celery | Analysis, correlation, intelligence enrichment, notifications |
 | `scanner-worker` | Celery + Nmap | The only component that sends traffic to target networks (`scanner` queue) |
-| `beat` | Celery beat | Daily intelligence sync (03:15), hourly re-analysis |
+| `beat` | Celery beat | Daily firewall config pull (02:30), daily intelligence sync (03:15), hourly re-analysis |
 | `postgresql` | PostgreSQL 18 | System of record; JSONB for evidence; append-only audit trigger |
 | `redis` | Redis 8 | Task broker and result backend (no persistence required) |
 
@@ -43,7 +43,7 @@ cli.py       `dmzctl` (offline config analysis, admin bootstrap, key generation)
 
 ## Data flow
 
-1. **Inputs** arrive as firewall configuration uploads, scanner report imports, scope-approved
+1. **Inputs** arrive as firewall configuration uploads or live pulls from device management APIs, scanner report imports, scope-approved
    discovery jobs, manual topology and documented connections, and intelligence feeds.
 2. **Normalization.** Vendor parsers emit a `ParsedConfig`; scanner plugins emit a `ScanResult`.
    Nothing downstream knows about vendor syntax.

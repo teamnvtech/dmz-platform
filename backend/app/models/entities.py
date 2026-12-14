@@ -4,6 +4,7 @@ foreign keys everywhere. Tenancy flows organization -> environment -> data."""
 import enum
 import uuid
 from datetime import date, datetime
+from typing import Any
 
 from sqlalchemy import (
     JSON,
@@ -342,6 +343,12 @@ class FirewallDevice(IdMixin, TimestampMixin, Base):
     management_ip: Mapped[str] = mapped_column(String(64), default="")
     configuration_version: Mapped[int] = mapped_column(Integer, default=0)
     last_imported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Live collection: url, username, method, verify_tls, scope_id, options. The
+    # secret (password / API key / token) is stored separately and encrypted.
+    connection: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    encrypted_connection_secret: Mapped[bytes | None] = mapped_column(LargeBinary)
+    last_collected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_collection_error: Mapped[str] = mapped_column(Text, default="")
 
 
 class FirewallConfiguration(IdMixin, Base):

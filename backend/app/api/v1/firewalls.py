@@ -9,10 +9,11 @@ from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.deps import Principal, get_environment, require
 from app.core.errors import DomainError
-from app.core.rbac import READ, WRITE
+from app.core.rbac import ADMIN, READ, SCAN, WRITE
 from app.models.entities import FirewallConfiguration, FirewallDevice, FirewallRule, SecurityFinding
-from app.schemas.common import FindingOut, FirewallIn, FirewallOut, RuleOut
+from app.schemas.common import FindingOut, FirewallConnectionIn, FirewallIn, FirewallOut, RuleOut
 from app.services.firewall.parsers.registry import PARSERS
+from app.services.firewall_collection import connection_view, set_connection
 from app.services.firewall_service import analyze_device, import_configuration
 from app.workers import tasks
 
@@ -117,3 +118,46 @@ def fw_findings(firewall_id: uuid.UUID, p: Principal = Depends(require(READ)), d
             .order_by(SecurityFinding.severity, SecurityFinding.title)
         )
     )
+
+
+@router.get("/{firewall_id}/connection")
+def get_connection(firewall_id: uuid.UUID, p: Principal = Depends(require(READ)), db: Session = Depends(get_db)) -> dict:
+    d = scoped(db, p, FirewallDevice, firewall_id, "Firewall")
+    return connection_view(d)
+
+
+@router.put("/{firewall_id}/connection")
+def put_connection(
+    firewall_id: uuid.UUID, body: FirewallConnectionIn, p: Principal = Depends(require(ADMIN)), db: Session = Depends(get_db)
+) -> dict:
+    """Store how to pull this firewall's configuration live. Requires admin
+    because it stores device credentials (encrypted, never returned)."""
+    d = scoped(db, p, FirewallDevice, firewall_id, "Firewall")
+    set_connection(db, d, body.model_dump(exclude={"secret"}), body.secret)
+    log_action(
+        db, p, "firewall.connection_set", "firewall_device", d.id, url=body.url, method=body.method, secret_changed=body.secret is not None
+    )
+    db.commit()
+    return connection_view(d)
+
+
+@router.delete("/{firewall_id}/connection", status_code=204)
+def delete_connection(firewall_id: uuid.UUID, p: Principal = Depends(require(ADMIN)), db: Session = Depends(get_db)) -> None:
+    d = scoped(db, p, FirewallDevice, firewall_id, "Firewall")
+    d.connection, d.encrypted_connection_secret = {}, None
+    log_action(db, p, "firewall.connection_removed", "firewall_device", d.id)
+    db.commit()
+
+
+@router.post("/{firewall_id}/collect", status_code=202)
+def collect_now(firewall_id: uuid.UUID, p: Principal = Depends(require(SCAN)), db: Session = Depends(get_db)) -> dict:
+    """Pull the live configuration now. Runs on the scanner worker; the
+    management address must be inside the connection's approved scope."""
+    d = scoped(db, p, FirewallDevice, firewall_id, "Firewall")
+    if not (d.connection or {}).get("url"):
+        raise DomainError("Configure a connection for this firewall first")
+    log_action(db, p, "firewall.collect_requested", "firewall_device", d.id)
+    db.commit()
+    res = tasks.collect_firewall.delay(str(d.id), str(p.user.id))
+    out = res.result if res.ready() else None
+    return {"task_id": res.id, "result": out}

@@ -353,6 +353,21 @@ class FirewallOut(ORM, FirewallIn):
     id: uuid.UUID
     configuration_version: int
     last_imported_at: datetime | None
+    last_collected_at: datetime | None = None
+    last_collection_error: str = ""
+
+
+class FirewallConnectionIn(BaseModel):
+    """Live collection settings. ``secret`` is a password, API key or token;
+    omit it to keep the stored one, send "" to remove it. It is never returned."""
+
+    url: str = Field(min_length=8, max_length=500)
+    username: str = Field(default="", max_length=200)
+    secret: str | None = Field(default=None, max_length=4000)
+    method: str = Field(default="auto", pattern="^(auto|http)$")
+    verify_tls: bool = True
+    scope_id: uuid.UUID
+    options: dict[str, str] = {}
 
 
 class RuleOut(ORM):
