@@ -287,6 +287,8 @@ class CorrelationEngine:
 
     def _exploitable(self, asset_id: str, ports: list[int]) -> list[VulnCtx]:
         vs = [v for v in self.vulns.get(asset_id, []) if SEV_RANK.get(v.severity, 0) >= 2]
+        # Worst first and stable between runs: the first one names the scenario.
+        vs.sort(key=lambda v: (-SEV_RANK.get(v.severity, 0), not v.kev, -(v.cvss or 0), -(v.epss or 0), v.cve or v.title))
         on_port = [v for v in vs if v.port is not None and (0 in ports or v.port in ports)]
         if on_port:
             return on_port
