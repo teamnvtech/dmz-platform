@@ -12,8 +12,26 @@ All notable changes to this project are documented here. The format follows
   with encrypted credentials and unchanged-config detection.
 - Demo lab: seven firewall devices (five API simulators, real iptables and nftables rulesets)
   on a management network; `lab/seed.py --live`.
+- Discovery targets accept ranges (`10.0.0.5-10.0.0.40`, `10.0.0.5-40`), mixed lists separated
+  by commas, spaces or new lines, and an "entire approved scope" option. Requests larger than
+  one job (4,096 addresses) are split into several jobs automatically, up to
+  `DMZ_SCAN_MAX_HOSTS_PER_REQUEST` (default 262,144). Every address is still checked against
+  the approved scope before anything is queued.
+- `lab/loadtest.py`: synthetic load test (65,535 assets by default) that exercises the import,
+  ingest, analysis, API and report paths without sending any network traffic.
+- Design proposal for a hosted, agentless deployment (`docs/design/hosted-agentless.md`).
+
+### Changed
+- Bulk ingest: scanner results are matched and written in batches (65,535 assets in about
+  25 seconds on a laptop-class machine, previously minutes per 8,000).
+- Correlation prunes asset-to-asset edges in environments above 2,000 assets so analysis
+  stays bounded; assets with exploitable findings are always kept.
+- The topology view draws the most exposed assets per zone and shows a count of the rest.
 
 ### Fixed
+- Findings sort by severity in the order critical, high, medium, low, info (was alphabetical)
+  in the findings list, firewall findings, segmentation findings, asset findings and the
+  dashboard chart.
 - Refresh-token reuse now revokes all of the user's sessions.
 - Posture score no longer collapses to zero when one finding source dominates.
 

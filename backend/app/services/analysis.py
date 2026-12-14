@@ -262,7 +262,7 @@ def risk_graph(db: Session, environment_id: uuid.UUID) -> dict[str, Any]:
     _, flows, nats, _ = _flows_for_env(db, environment_id)
     assets = list(db.scalars(select(Asset).where(Asset.environment_id == environment_id)))
     svc: dict[uuid.UUID, list[tuple[str, int]]] = {}
-    for s in db.scalars(select(Service).where(Service.asset_id.in_([a.id for a in assets]))):
+    for s in db.scalars(select(Service).join(Asset, Service.asset_id == Asset.id).where(Asset.environment_id == environment_id)):
         svc.setdefault(s.asset_id, []).append((s.protocol, s.port))
     actx = [
         AssetCtx(

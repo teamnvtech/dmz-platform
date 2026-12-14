@@ -18,7 +18,7 @@ from app.schemas.common import AssessmentOut, JobIn, ValidateIn
 from app.services.ingest import ingest
 from app.services.plugins.base import PluginError
 from app.services.plugins.registry import PLUGINS, get_plugin
-from app.services.scope import validate_targets
+from app.services.scope import plan_jobs, scope_targets, validate_targets
 from app.services.scopes_service import active_scope
 from app.workers import tasks
 
@@ -32,29 +32,50 @@ def create_job(body: JobIn, p: Principal = Depends(require(SCAN)), db: Session =
     if scope_row.environment_id != body.environment_id:
         raise DomainError("Scope belongs to a different environment")
     scope = active_scope(scope_row)
-    validate_targets(scope, body.targets)  # fail fast; re-validated by the worker
+    # Fail fast: every address is scope-checked before anything is queued, and
+    # each job is re-validated by the worker when it runs.
+    requested = scope_targets(scope) if body.whole_scope else body.targets
+    plan = plan_jobs(scope, requested, max_total=get_settings().scan_max_hosts_per_request)
     plugin = get_plugin(body.plugin)
     errors = plugin.validate_configuration(body.options)
     if errors:
         raise DomainError("; ".join(errors))
     opts = {**body.options, "max_rate": min(int(body.options.get("max_rate", scope_row.max_rate)), scope_row.max_rate)}
-    a = Assessment(
-        environment_id=body.environment_id,
-        scope_id=scope_row.id,
-        assessment_type="discovery" if body.plugin == "nmap" else body.plugin,
-        targets=body.targets,
-        configuration={"plugin": body.plugin, "options": opts},
-        initiated_by_id=p.user.id,
-    )
-    db.add(a)
+    batch_id = str(uuid.uuid4())
+    jobs: list[Assessment] = []
+    for index, job_targets in enumerate(plan, start=1):
+        config: dict = {"plugin": body.plugin, "options": opts}
+        if len(plan) > 1:
+            config["batch"] = {"id": batch_id, "index": index, "count": len(plan)}
+        a = Assessment(
+            environment_id=body.environment_id,
+            scope_id=scope_row.id,
+            assessment_type="discovery" if body.plugin == "nmap" else body.plugin,
+            targets=job_targets,
+            configuration=config,
+            initiated_by_id=p.user.id,
+        )
+        db.add(a)
+        jobs.append(a)
     db.flush()
-    log_action(db, p, "assessment.create", "assessment", a.id, plugin=body.plugin, targets=body.targets, scope=str(scope_row.id))
+    log_action(
+        db,
+        p,
+        "assessment.create",
+        "assessment",
+        jobs[0].id,
+        plugin=body.plugin,
+        scope=str(scope_row.id),
+        jobs=len(jobs),
+        whole_scope=body.whole_scope,
+        targets=body.targets[:50] if not body.whole_scope else [],
+    )
     db.commit()
-    res = tasks.run_assessment.delay(str(a.id))
-    a.task_id = res.id
+    for a in jobs:
+        a.task_id = tasks.run_assessment.delay(str(a.id)).id
     db.commit()
-    db.refresh(a)
-    return a
+    db.refresh(jobs[0])
+    return jobs[0]
 
 
 @router.get("/discovery/jobs", response_model=Page[AssessmentOut])
@@ -116,12 +137,14 @@ async def import_results(
     plugin: str = Form(...),
     file: UploadFile = File(...),
     asset_ip: str | None = Form(None),
+    analyze: bool = Form(True),
     p: Principal = Depends(require(WRITE)),
     db: Session = Depends(get_db),
 ) -> dict:
     """Import a report produced by an external scanner (Nmap XML, Nuclei JSONL,
     Trivy JSON, Greenbone XML, ZAP JSON). Imported assets are marked
-    'discovered' and unauthorized until confirmed."""
+    'discovered' and unauthorized until confirmed. When uploading many files,
+    pass analyze=false on all but the last to re-run correlation only once."""
     get_environment(db, p, environment_id)
     raw = await file.read(get_settings().max_upload_bytes + 1)
     if len(raw) > get_settings().max_upload_bytes:
@@ -144,7 +167,8 @@ async def import_results(
     a.result_summary = {**stats, "warnings": result.warnings}
     log_action(db, p, "import.scanner", "assessment", None, plugin=plugin, filename=file.filename, **stats)
     db.commit()
-    tasks.run_analysis.delay(str(environment_id))
+    if analyze:
+        tasks.run_analysis.delay(str(environment_id))
     return {"assessment_id": str(a.id), **stats, "warnings": result.warnings}
 
 

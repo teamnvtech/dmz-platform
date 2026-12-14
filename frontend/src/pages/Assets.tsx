@@ -87,13 +87,14 @@ function Discovery() {
   const { envId } = useEnv();
   const qc = useQueryClient();
   const scopes = useQuery({ queryKey: ["scopes", envId], queryFn: () => api.get<Scope[]>("/scopes", { environment_id: envId }), enabled: !!envId });
-  const jobs = useQuery({ queryKey: ["jobs", envId], queryFn: () => api.get<Page<Assessment>>("/discovery/jobs", { environment_id: envId, limit: 10 }), enabled: !!envId, refetchInterval: 5000 });
+  const jobs = useQuery({ queryKey: ["jobs", envId], queryFn: () => api.get<Page<Assessment>>("/discovery/jobs", { environment_id: envId, limit: 20 }), enabled: !!envId, refetchInterval: 5000 });
   const [scopeId, setScopeId] = useState("");
   const [targets, setTargets] = useState("");
+  const [wholeScope, setWholeScope] = useState(false);
   const [profile, setProfile] = useState("standard");
   const approved = scopes.data?.filter((s) => s.approved_at && s.is_active) ?? [];
   const run = useMutation({
-    mutationFn: () => api.post("/discovery/jobs", { environment_id: envId, scope_id: scopeId, plugin: "nmap", targets: targets.split(/[\s,]+/).filter(Boolean), options: { profile } }),
+    mutationFn: () => api.post("/discovery/jobs", { environment_id: envId, scope_id: scopeId, plugin: "nmap", targets: wholeScope ? [] : [targets], whole_scope: wholeScope, options: { profile } }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["jobs"] }),
   });
   const cancel = useMutation({ mutationFn: (id: string) => api.post(`/discovery/jobs/${id}/cancel`), onSuccess: () => void qc.invalidateQueries({ queryKey: ["jobs"] }) });
@@ -105,17 +106,35 @@ function Discovery() {
           {approved.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.allowed_cidrs.join(", ")})</option>)}
         </Select></Label>
         {approved.length === 0 && <p className="text-xs text-slate-500">No approved scope. An administrator creates and approves scopes under Administration.</p>}
-        <Label text="Targets (inside the scope)"><Input placeholder="172.20.10.0/24" value={targets} onChange={(e) => setTargets(e.target.value)} /></Label>
+        <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+          <input type="checkbox" checked={wholeScope} onChange={(e) => setWholeScope(e.target.checked)} />
+          Scan the entire approved scope
+        </label>
+        {!wholeScope && (
+          <Label text="Targets (inside the scope)">
+            <textarea
+              rows={3}
+              className="w-full min-w-0 rounded-md border border-slate-300 bg-white px-2 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900"
+              placeholder={"172.20.10.0/24\n172.20.20.10-172.20.20.60\n10.20.0.5, 10.20.0.9"}
+              value={targets}
+              onChange={(e) => setTargets(e.target.value)}
+            />
+          </Label>
+        )}
+        <p className="text-xs text-slate-500">
+          Networks (CIDR), ranges (a.b.c.d-a.b.c.e or a.b.c.d-e), single addresses and approved hostnames, separated by commas, spaces or new lines.
+          Large ranges are split into several jobs automatically. Anything outside the approved scope rejects the whole request.
+        </p>
         <Label text="Profile"><Select value={profile} onChange={(e) => setProfile(e.target.value)}>
           <option value="discovery">Host discovery only</option><option value="standard">Top 1000 TCP ports + versions</option><option value="thorough">All TCP ports + versions</option>
         </Select></Label>
         <ErrorText error={run.error} />
-        <Button onClick={() => run.mutate()} disabled={!scopeId || !targets || run.isPending}>Start scan</Button>
+        <Button onClick={() => run.mutate()} disabled={!scopeId || (!wholeScope && !targets.trim()) || run.isPending}>Start scan</Button>
       </div>
       <ul className="mt-3 space-y-1 text-xs">
         {jobs.data?.items.map((j) => (
           <li key={j.id} className="flex items-center justify-between gap-2">
-            <span><StatusBadge status={j.status} /> {j.assessment_type} {j.targets.join(", ")}</span>
+            <span className="min-w-0 break-all"><StatusBadge status={j.status} /> {j.assessment_type} {j.targets.slice(0, 4).join(", ")}{j.targets.length > 4 ? ` +${j.targets.length - 4} more` : ""}</span>
             {["pending", "running"].includes(j.status) && <button className="text-red-500" onClick={() => cancel.mutate(j.id)}>Stop</button>}
             {j.error && <span className="text-red-500" title={j.error}>error</span>}
           </li>

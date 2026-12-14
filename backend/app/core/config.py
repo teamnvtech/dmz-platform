@@ -39,6 +39,7 @@ class Settings(BaseSettings):
 
     # Scanning safety
     scan_max_hosts_per_job: int = 4096
+    scan_max_hosts_per_request: int = 262_144  # larger requests are split into jobs up to this total
     scan_default_rate: int = 100  # packets / second passed to nmap --max-rate
     scan_job_timeout_seconds: int = 3600
     nmap_path: str = "nmap"

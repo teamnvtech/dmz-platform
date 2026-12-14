@@ -3,11 +3,11 @@
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends
-from sqlalchemy import select
+from fastapi import APIRouter, Body, Depends, Query
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.helpers import env_filter, log_action, scoped
+from app.api.helpers import env_filter, log_action, scoped, severity_rank
 from app.core.db import get_db
 from app.core.deps import Principal, get_environment, require
 from app.core.errors import DomainError
@@ -29,13 +29,45 @@ router = APIRouter(tags=["segmentation & risk"])
 
 
 @router.get("/topology")
-def topology(environment_id: uuid.UUID, p: Principal = Depends(require(READ)), db: Session = Depends(get_db)) -> dict:
+def topology(
+    environment_id: uuid.UUID,
+    max_assets_per_zone: int = Query(25, ge=0, le=500),
+    p: Principal = Depends(require(READ)),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Zones, firewalls, relationships and the reachability graph. Large
+    environments would be unreadable (and slow) with every asset drawn, so each
+    zone shows its most exposed assets and a count of the rest."""
     get_environment(db, p, environment_id)
     zones = list(db.scalars(select(NetworkZone).where(NetworkZone.environment_id == environment_id)))
-    assets = list(db.scalars(select(Asset).where(Asset.environment_id == environment_id)))
+    counts = {
+        zone_id: n
+        for zone_id, n in db.execute(
+            select(Asset.network_zone_id, func.count()).where(Asset.environment_id == environment_id).group_by(Asset.network_zone_id)
+        )
+    }
+    assets: list[Asset] = []
+    for zone_id in counts:
+        zone_filter = Asset.network_zone_id.is_(None) if zone_id is None else Asset.network_zone_id == zone_id
+        assets += db.scalars(
+            select(Asset)
+            .where(Asset.environment_id == environment_id, zone_filter)
+            .order_by(Asset.internet_exposed.desc(), Asset.business_criticality.desc(), Asset.ip_address)
+            .limit(max_assets_per_zone)
+        )
+    shown = {f"asset:{a.id}" for a in assets}
     fws = list(db.scalars(select(FirewallDevice).where(FirewallDevice.environment_id == environment_id)))
     rels = list(db.scalars(select(ConnectivityRelationship).where(ConnectivityRelationship.environment_id == environment_id)))
     graph = risk_graph(db, environment_id)
+
+    def visible(node_id: str) -> bool:
+        return not node_id.startswith("asset:") or node_id in shown
+
+    graph = {
+        **graph,
+        "nodes": [n for n in graph.get("nodes", []) if visible(n["id"])],
+        "edges": [e for e in graph.get("edges", []) if visible(e["source"]) and visible(e["target"])],
+    }
     zid = {z.name: str(z.id) for z in zones}
     zone_edges: dict[tuple[str, str], dict[str, Any]] = {}
     for rel in rels:
@@ -47,7 +79,14 @@ def topology(environment_id: uuid.UUID, p: Principal = Depends(require(READ)), d
             zone_edges[(s, t)]["evidence"].append({"type": rel.evidence_type.value, "status": rel.status, "relationship_id": str(rel.id)})
     return {
         "zones": [
-            {"id": str(z.id), "name": z.name, "zone_type": z.zone_type.value, "cidrs": z.cidr_ranges, "trust_level": z.trust_level}
+            {
+                "id": str(z.id),
+                "name": z.name,
+                "zone_type": z.zone_type.value,
+                "cidrs": z.cidr_ranges,
+                "trust_level": z.trust_level,
+                "asset_count": counts.get(z.id, 0),
+            }
             for z in zones
         ],
         "assets": [
@@ -61,6 +100,7 @@ def topology(environment_id: uuid.UUID, p: Principal = Depends(require(READ)), d
             }
             for a in assets
         ],
+        "asset_total": sum(counts.values()),
         "firewalls": [{"id": str(f.id), "hostname": f.hostname, "vendor": f.vendor} for f in fws],
         "relationships": list(zone_edges.values()),
         "graph": graph,
@@ -173,7 +213,7 @@ def seg_findings(environment_id: uuid.UUID | None = None, p: Principal = Depends
                 SecurityFinding.environment_id.in_(env_filter(db, p, environment_id)),
                 SecurityFinding.finding_type == FindingType.SEGMENTATION,
             )
-            .order_by(SecurityFinding.severity)
+            .order_by(severity_rank(), SecurityFinding.title)
         )
     )
 

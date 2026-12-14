@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, File, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.helpers import env_filter, log_action, scoped
+from app.api.helpers import env_filter, log_action, scoped, severity_rank
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.deps import Principal, get_environment, require
@@ -113,9 +113,7 @@ def fw_findings(firewall_id: uuid.UUID, p: Principal = Depends(require(READ)), d
     d = scoped(db, p, FirewallDevice, firewall_id, "Firewall")
     return list(
         db.scalars(
-            select(SecurityFinding)
-            .where(SecurityFinding.firewall_device_id == d.id)
-            .order_by(SecurityFinding.severity, SecurityFinding.title)
+            select(SecurityFinding).where(SecurityFinding.firewall_device_id == d.id).order_by(severity_rank(), SecurityFinding.title)
         )
     )
 

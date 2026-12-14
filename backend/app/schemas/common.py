@@ -243,7 +243,10 @@ class JobIn(BaseModel):
     environment_id: uuid.UUID
     scope_id: uuid.UUID
     plugin: str = Field(default="nmap", pattern="^(nmap|nuclei)$")
-    targets: list[str] = Field(min_length=1, max_length=256)
+    # CIDRs, single addresses, ranges (10.0.0.5-10.0.0.40 or 10.0.0.5-40) and approved hostnames.
+    # Each item may itself be a comma/space/newline separated list.
+    targets: list[str] = Field(default_factory=list, max_length=4096)
+    whole_scope: bool = False  # scan every approved range (minus exclusions) instead of `targets`
     options: dict[str, Any] = {}
 
 

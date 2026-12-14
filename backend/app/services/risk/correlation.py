@@ -104,6 +104,9 @@ class Scenario:
     alternate_paths: list[str] = field(default_factory=list)
 
 
+PRUNE_ABOVE_ASSETS = 2000
+
+
 class CorrelationEngine:
     def __init__(
         self,
@@ -124,6 +127,13 @@ class CorrelationEngine:
         self.nat = [(list(map(ipaddress.ip_network, n.original)), list(map(ipaddress.ip_network, n.translated))) for n in (nat or [])]
         self.max_depth = max_depth
         self.graph = nx.MultiDiGraph()
+        self._ip = {a.id: ipaddress.ip_address(a.ip) for a in assets}
+        # Large environments: an attacker can only move on from an asset with an
+        # exploitable vulnerability, so asset-to-asset and asset-to-zone edges are
+        # built for those assets only. Attack paths and scores are identical; the
+        # graph just omits edges no path can use (65k assets would otherwise mean
+        # billions of pairs). Small environments keep every edge for the topology view.
+        self.pruned = len(assets) > PRUNE_ABOVE_ASSETS
 
     # ----------------------------------------------------------- matching
     def _src_matches(self, f: FlowCtx, a: AssetCtx) -> bool:
@@ -131,7 +141,7 @@ class CorrelationEngine:
             return False
         if f.src_any:
             return True
-        ip = ipaddress.ip_address(a.ip)
+        ip = self._ip[a.id]
         return any(ip in n for n in f._src)
 
     def _src_is_internet(self, f: FlowCtx) -> bool:
@@ -144,7 +154,7 @@ class CorrelationEngine:
             return False
         if f.dst_any:
             return True
-        ip = ipaddress.ip_address(a.ip)
+        ip = self._ip[a.id]
         if any(ip in n for n in f._dst):
             return True
         for orig, trans in self.nat:  # pre-NAT destinations (for example PAN-OS public IPs)
@@ -175,9 +185,16 @@ class CorrelationEngine:
         for z, t in self.zone_types.items():
             if t in SENSITIVE_TYPES:
                 g.add_node(f"zone:{z}", kind="zone", label=z, zone_type=t)
+        everyone = list(self.assets.values())
+        if self.pruned:
+            hot = {aid for aid, vs in self.vulns.items() if any(SEV_RANK.get(v.severity, 0) >= 2 for v in vs)}
+            movers = [a for a in everyone if a.id in hot]
+        else:
+            hot, movers = None, everyone
         for f in self.flows:
             entry = self._src_is_internet(f)
-            for dst in self.assets.values():
+            srcs = [a for a in movers if self._src_matches(f, a)]
+            for dst in everyone:
                 if not self._dst_matches(f, dst):
                     continue
                 ports = f.ports_for(dst)
@@ -192,12 +209,14 @@ class CorrelationEngine:
                 )
                 if entry:
                     g.add_edge("internet", f"asset:{dst.id}", **attrs)
-                for src in self.assets.values():
-                    if src.id != dst.id and src.zone != dst.zone and self._src_matches(f, src):
+                if hot is not None and dst.id not in hot:
+                    continue
+                for src in srcs:
+                    if src.id != dst.id and src.zone != dst.zone:
                         g.add_edge(f"asset:{src.id}", f"asset:{dst.id}", **attrs)
             for z in self._sensitive_dst_zones(f):
-                for src in self.assets.values():
-                    if src.zone != z and self._src_matches(f, src):
+                for src in srcs:
+                    if src.zone != z:
                         g.add_edge(
                             f"asset:{src.id}",
                             f"zone:{z}",
