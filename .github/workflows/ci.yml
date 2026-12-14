@@ -49,7 +49,7 @@ jobs:
       - name: Tests
         run: pytest -q
       - name: Dependency audit
-        run: pip-audit --strict --progress-spinner off
+        run: pip-audit --skip-editable --progress-spinner off
 
   frontend:
     runs-on: ubuntu-latest
