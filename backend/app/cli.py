@@ -33,7 +33,9 @@ def _analyze(args: argparse.Namespace) -> int:
     seg = SegmentationEngine(zones).evaluate(SegmentationEngine(zones).edges_from_flows(cfg.hostname or vendor, res.flows)) if zones else []
     order = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
     findings = sorted(res.findings, key=lambda f: order[f.severity])
-    if args.format == "json":
+    if args.format == "sarif":
+        print(json.dumps(_sarif(args.config, vendor, findings, seg), indent=2))
+    elif args.format == "json":
         print(
             json.dumps(
                 {
@@ -81,6 +83,54 @@ def _analyze(args: argparse.Namespace) -> int:
     return 1 if worst <= order[args.fail_on] else 0
 
 
+def _sarif(path: str, vendor: str, findings: list, seg: list) -> dict:
+    """SARIF 2.1.0 for GitHub code scanning and other SARIF viewers. Firewall
+    findings point at the configuration file (rule IDs are in the message;
+    parsers do not track line numbers)."""
+    import hashlib
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        tool_version = version("nvtech-dmz-platform")
+    except PackageNotFoundError:
+        tool_version = "dev"
+
+    level = {"critical": "error", "high": "error", "medium": "warning", "low": "note", "info": "note"}
+    rules: dict[str, dict] = {}
+    results = []
+    items = [(f.check_id, f.severity, f.title, f"{f.title}. {f.explanation}", f.remediation) for f in findings]
+    items += [(s.check_id, s.severity, s.title, f"{s.title}. {s.explanation}", "") for s in seg]
+    for check_id, severity, title, text, fix in items:
+        rules.setdefault(check_id, {"id": check_id, "shortDescription": {"text": check_id}, "help": {"text": fix or title}})
+        results.append(
+            {
+                "ruleId": check_id,
+                "level": level.get(severity, "warning"),
+                "message": {"text": text},
+                "properties": {"severity": severity, "vendor": vendor},
+                "partialFingerprints": {"dmzFinding/v1": hashlib.sha256(f"{check_id}|{title}".encode()).hexdigest()[:32]},
+                "locations": [{"physicalLocation": {"artifactLocation": {"uri": path}, "region": {"startLine": 1}}}],
+            }
+        )
+    return {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "dmzctl",
+                        "version": tool_version,
+                        "informationUri": "https://github.com/teamnvtech/dmz-platform",
+                        "rules": list(rules.values()),
+                    }
+                },
+                "results": results,
+            }
+        ],
+    }
+
+
 def _create_admin(args: argparse.Namespace) -> int:
     from app.core.db import SessionLocal
     from app.services.seed import create_admin, seed_compliance
@@ -104,7 +154,7 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("config")
     a.add_argument("--vendor")
     a.add_argument("--zones", help="zones JSON (see samples/firewalls/zones.json)")
-    a.add_argument("--format", choices=["text", "json"], default="text")
+    a.add_argument("--format", choices=["text", "json", "sarif"], default="text")
     a.add_argument("--min-severity", choices=["critical", "high", "medium", "low", "info"], default="low")
     a.add_argument(
         "--fail-on",

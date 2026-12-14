@@ -80,6 +80,16 @@ class AddressSet:
             return 2**32
         return sum(n.num_addresses for n in self.networks)
 
+    def merge(self, other: AddressSet) -> None:
+        """Add another set's addresses, without duplicates (nested groups that
+        share members must not multiply the list)."""
+        self.any = self.any or other.any
+        self.networks = list(dict.fromkeys([*self.networks, *other.networks]))
+        self.unresolved = list(dict.fromkeys([*self.unresolved, *other.unresolved]))
+
+    def copy(self) -> AddressSet:
+        return AddressSet(self.any, list(self.networks), list(self.unresolved), list(self.labels))
+
     def describe(self) -> list[str]:
         if self.any:
             return ["any"]
@@ -233,6 +243,21 @@ class ParsedConfig:
             "nat_rules": len(self.nat_rules),
             "warnings": self.warnings,
         }
+
+
+MAX_GROUP_DEPTH = 32  # deeper nesting is reported as unresolved
+
+
+def unique_specs(specs: list[ServiceSpec]) -> list[ServiceSpec]:
+    """Drop duplicate service specs (shared members of nested groups)."""
+    seen: set[str] = set()
+    out = []
+    for s in specs:
+        k = repr(s)
+        if k not in seen:
+            seen.add(k)
+            out.append(s)
+    return out
 
 
 def parse_port_token(token: str) -> tuple[int, int]:

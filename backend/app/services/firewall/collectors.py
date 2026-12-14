@@ -168,11 +168,44 @@ def methods_for(vendor: str) -> list[str]:
     return (["auto"] if vendor in VENDOR_COLLECTORS else []) + ["http"]
 
 
-def collect(vendor: str, s: ConnectionSettings, transport: httpx.BaseTransport | None = None) -> tuple[str, bytes]:
+class _PinnedTransport(httpx.BaseTransport):
+    """Connects to the address that passed the scope check instead of resolving
+    the hostname again (DNS rebinding), keeps the hostname for the Host header
+    and TLS (SNI and certificate verification), and stops reading a response
+    once it exceeds the configuration size limit."""
+
+    def __init__(self, ip: str | None, inner: httpx.BaseTransport, limit: int) -> None:
+        self.ip, self.inner, self.limit = ip, inner, limit
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        if self.ip:
+            if request.url.scheme == "https":
+                request.extensions = {**request.extensions, "sni_hostname": request.url.host}
+            request.url = request.url.copy_with(host=self.ip)
+        resp = self.inner.handle_request(request)
+        body = bytearray()
+        try:
+            for chunk in resp.stream:  # type: ignore[union-attr]
+                body += chunk
+                if len(body) > self.limit:
+                    raise CollectionError("response exceeds the configuration size limit")
+        finally:
+            resp.close()
+        return httpx.Response(resp.status_code, headers=resp.headers, content=bytes(body), extensions=resp.extensions)
+
+    def close(self) -> None:
+        self.inner.close()
+
+
+def collect(
+    vendor: str, s: ConnectionSettings, transport: httpx.BaseTransport | None = None, pinned_ip: str | None = None
+) -> tuple[str, bytes]:
     validate_url(s.url)
     fn = collect_http if s.method == "http" or vendor not in VENDOR_COLLECTORS else VENDOR_COLLECTORS[vendor]
+    inner = transport or httpx.HTTPTransport(verify=s.verify_tls)
+    pinned = _PinnedTransport(pinned_ip, inner, get_settings().max_upload_bytes)
     try:
-        with httpx.Client(verify=s.verify_tls, timeout=s.timeout, follow_redirects=False, transport=transport, trust_env=False) as c:
+        with httpx.Client(timeout=s.timeout, follow_redirects=False, transport=pinned, trust_env=False) as c:
             return fn(c, s)
     except httpx.HTTPError as exc:
         raise CollectionError(f"Connection to {s.host} failed: {exc.__class__.__name__}") from exc

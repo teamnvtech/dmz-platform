@@ -8,6 +8,7 @@ from xml.etree.ElementTree import Element  # noqa: S405  (types only; parsing us
 from defusedxml import ElementTree as SafeET
 
 from app.services.firewall.model import (
+    MAX_GROUP_DEPTH,
     AddressSet,
     InterfaceInfo,
     ManagementAccess,
@@ -16,6 +17,7 @@ from app.services.firewall.model import (
     ParsedConfig,
     ServiceSpec,
     parse_port_token,
+    unique_specs,
 )
 from app.services.firewall.parsers.base import ConfigParseError, FirewallParser
 
@@ -110,22 +112,32 @@ class PaloAltoParser(FirewallParser):
             for e in scope.findall("./service-group/entry"):
                 svc_groups[e.get("name", "")] = _members(e, "members")
 
+        group_cache: dict[str, AddressSet] = {}
+        stack: set[str] = set()
+
+        def group(n: str, depth: int) -> AddressSet:
+            if n in group_cache:
+                return group_cache[n]
+            if n in stack or depth > MAX_GROUP_DEPTH:
+                return AddressSet(unresolved=[f"address group {n} (circular or too deeply nested)"])
+            stack.add(n)
+            sub = resolve(groups[n], depth + 1)
+            stack.discard(n)
+            group_cache[n] = sub
+            return sub
+
         def resolve(names: list[str], depth: int = 0) -> AddressSet:
             out = AddressSet(labels=list(names))
-            for n in names:
+            for n in dict.fromkeys(names):
                 if n == "any":
                     out.any = True
                 elif n in addrs:
-                    out.networks += addrs[n].networks
-                    out.unresolved += addrs[n].unresolved
-                elif n in groups and depth < 10:
+                    out.merge(addrs[n])
+                elif n in groups:
                     if groups[n] == ["__dynamic__"]:
                         out.unresolved.append(f"dynamic address group {n}")
                         continue
-                    sub = resolve(groups[n], depth + 1)
-                    out.any |= sub.any
-                    out.networks += sub.networks
-                    out.unresolved += sub.unresolved
+                    out.merge(group(n, depth))
                 else:
                     try:
                         out.add_cidr(n)
@@ -133,9 +145,12 @@ class PaloAltoParser(FirewallParser):
                         out.unresolved.append(n)
             return out
 
+        svc_cache: dict[tuple[str, tuple[str, ...]], list[ServiceSpec]] = {}
+        svc_stack: set[str] = set()
+
         def svc(names: list[str], apps: list[str], unc: list[str], depth: int = 0) -> list[ServiceSpec]:
             out: list[ServiceSpec] = []
-            for n in names:
+            for n in dict.fromkeys(names):
                 if n == "any":
                     return [ServiceSpec("any")]
                 if n == "application-default":
@@ -148,11 +163,19 @@ class PaloAltoParser(FirewallParser):
                             unc.append(f"default ports of application '{app}' unknown")
                 elif n in services:
                     out += services[n]
-                elif n in svc_groups and depth < 10:
-                    out += svc(svc_groups[n], apps, unc, depth + 1)
+                elif n in svc_groups:
+                    if n in svc_stack or depth > MAX_GROUP_DEPTH:
+                        unc.append(f"service group {n} is circular or too deeply nested")
+                        continue
+                    key = (n, tuple(apps))
+                    if key not in svc_cache:
+                        svc_stack.add(n)
+                        svc_cache[key] = svc(svc_groups[n], apps, unc, depth + 1)
+                        svc_stack.discard(n)
+                    out += svc_cache[key]
                 else:
                     unc.append(f"service {n} not defined in export")
-            return out
+            return unique_specs(out)
 
         zone_ifaces: dict[str, list[str]] = {}
         for vs in vsys_list:

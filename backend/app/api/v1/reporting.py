@@ -257,7 +257,7 @@ def intel_sync(p: Principal = Depends(require(ADMIN))) -> dict:
 
 
 @router.post("/intel/import")
-async def intel_import(
+def intel_import(
     feed: str = Form(..., pattern="^(nvd|kev|epss)$"),
     file: UploadFile = File(...),
     p: Principal = Depends(require(ADMIN)),
@@ -266,7 +266,7 @@ async def intel_import(
     """Offline (air-gapped) intelligence import: NVD API JSON, CISA KEV JSON, or FIRST EPSS CSV(.gz)."""
     from datetime import UTC, datetime
 
-    data = await file.read(200 * 1024 * 1024)
+    data = file.file.read(200 * 1024 * 1024)
     now = datetime.now(UTC)
     n = 0
     if feed == "nvd":

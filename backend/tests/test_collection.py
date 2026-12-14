@@ -155,3 +155,24 @@ def test_connection_requires_admin_and_is_tenant_scoped(client, admin_headers, o
     assert client.put(f"{API}/firewalls/{fw['id']}/connection", json=body, headers=admin_headers).status_code == 200
     assert client.delete(f"{API}/firewalls/{fw['id']}/connection", headers=admin_headers).status_code == 204
     assert client.get(f"{API}/firewalls/{fw['id']}/connection", headers=admin_headers).json()["has_secret"] is False
+
+
+def test_collector_connects_to_pinned_address_and_limits_size(monkeypatch):
+    import httpx
+
+    from app.core.config import get_settings
+
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.host, request.headers["host"], request.extensions.get("sni_hostname")))
+        return httpx.Response(200, content=b"*filter\n-A INPUT -j ACCEPT\nCOMMIT\n")
+
+    s = ConnectionSettings(url="https://fw.lab:8443/config")
+    collect("iptables", s, transport=httpx.MockTransport(handler), pinned_ip="10.99.0.5")
+    assert seen == [("10.99.0.5", "fw.lab:8443", "fw.lab")]  # no second DNS lookup; name kept for TLS
+
+    monkeypatch.setattr(get_settings(), "max_upload_bytes", 1000)
+    big = httpx.MockTransport(lambda r: httpx.Response(200, content=b"x" * 5000))
+    with pytest.raises(CollectionError, match="size limit"):
+        collect("iptables", s, transport=big, pinned_ip="10.99.0.5")

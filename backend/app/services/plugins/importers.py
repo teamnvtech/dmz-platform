@@ -8,6 +8,7 @@ import json
 import re
 import shutil
 import tempfile
+import time
 from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
@@ -16,7 +17,7 @@ from defusedxml import ElementTree as SafeET
 
 from app.core.config import get_settings
 from app.services.plugins.base import NormalizedVuln, PluginError, ScannerPlugin, ScanResult, run_bounded
-from app.services.scope import ScopeDefinition, validate_target
+from app.services.scope import Resolver, ScopeDefinition, default_resolver, validate_target
 
 CVE_RE = re.compile(r"CVE-\d{4}-\d{4,}")
 
@@ -55,41 +56,79 @@ class NucleiPlugin(ScannerPlugin):
     accepted_formats = ("nuclei-jsonl",)
     EXCLUDED_TAGS = "dos,intrusive,fuzz,bruteforce,brute-force"
 
-    def _validated_targets(self, scope: ScopeDefinition, targets: list[str]) -> list[str]:
-        out = []
+    def _validated_targets(
+        self, scope: ScopeDefinition, targets: list[str], resolver: Resolver = default_resolver
+    ) -> dict[str | None, list[str]]:
+        """Scope-check targets and pin them to the checked addresses. URLs with a
+        hostname are rewritten to each validated IP and grouped by hostname, so
+        Nuclei never resolves a name itself (no DNS rebinding past the scope
+        check); the name is sent as the Host header and TLS SNI instead."""
+        groups: dict[str | None, list[str]] = {}
         for t in targets:
-            host = urlsplit(t).hostname if "://" in t else t
+            parts = urlsplit(t) if "://" in t else None
+            host = parts.hostname if parts else t
             if not host:
                 raise PluginError(f"malformed target {t!r}")
-            v = validate_target(scope, host)
-            if "://" in t:
-                out.append(t)
-            else:
-                out += [str(n.network_address) if n.num_addresses == 1 else str(n) for n in v.networks]
-        return out
+            v = validate_target(scope, host, resolver)
+            if parts is None:
+                groups.setdefault(None, []).extend(str(n.network_address) if n.num_addresses == 1 else str(n) for n in v.networks)
+                continue
+            try:
+                ipaddress.ip_address(host)
+                groups.setdefault(None, []).append(t)
+                continue
+            except ValueError:
+                pass
+            for n in v.networks:
+                ip = str(n.network_address)
+                netloc = f"[{ip}]" if n.version == 6 else ip
+                if parts.port:
+                    netloc += f":{parts.port}"
+                groups.setdefault(host, []).append(parts._replace(netloc=netloc).geturl())
+        return groups
 
-    def execute_assessment(
-        self, scope: ScopeDefinition, targets: list[str], options: dict[str, Any], should_cancel: Callable[[], bool] = lambda: False
-    ) -> ScanResult:
-        validated = self._validated_targets(scope, targets)
-        with tempfile.NamedTemporaryFile("w", suffix=".txt") as f:
-            f.write("\n".join(validated))
-            f.flush()
+    def build_commands(
+        self, scope: ScopeDefinition, targets: list[str], options: dict[str, Any], resolver: Resolver = default_resolver
+    ) -> list[tuple[list[str], str]]:
+        """One Nuclei command per Host header. Every run disables out-of-band
+        interaction (no callbacks to public interactsh servers) and redirects
+        (no hops to unvalidated hosts)."""
+        cmds = []
+        for host, urls in self._validated_targets(scope, targets, resolver).items():
             cmd = [
                 get_settings().nuclei_path,
                 "-l",
-                f.name,
+                "{targets}",
                 "-jsonl",
                 "-silent",
                 "-disable-update-check",
+                "-no-interactsh",
+                "-disable-redirects",
                 "-rl",
                 str(options.get("rate_limit", 50)),
                 "-etags",
                 self.EXCLUDED_TAGS,
                 "-severity",
-                options.get("severity", "medium,high,critical"),
+                str(options.get("severity", "medium,high,critical")),
             ]
-            raw = run_bounded(cmd, int(options.get("timeout_seconds", 3600)), should_cancel)
+            if host:
+                cmd += ["-H", f"Host: {host}", "-sni", host]
+            cmds.append((cmd, "\n".join(urls)))
+        return cmds
+
+    def execute_assessment(
+        self, scope: ScopeDefinition, targets: list[str], options: dict[str, Any], should_cancel: Callable[[], bool] = lambda: False
+    ) -> ScanResult:
+        deadline = time.monotonic() + int(options.get("timeout_seconds", 3600))
+        raw = b""
+        for cmd, target_list in self.build_commands(scope, targets, options):
+            with tempfile.NamedTemporaryFile("w", suffix=".txt") as f:
+                f.write(target_list)
+                f.flush()
+                remaining = int(deadline - time.monotonic())
+                if remaining <= 0:
+                    raise PluginError("nuclei exceeded the assessment timeout")
+                raw += run_bounded([f.name if c == "{targets}" else c for c in cmd], remaining, should_cancel) + b"\n"
         return self.normalize_results(raw).restrict_to_scope(scope)
 
     def normalize_results(self, results: bytes) -> ScanResult:
