@@ -17,6 +17,8 @@ from app.services.plugins.base import (
     PluginError,
     ScannerPlugin,
     ScanResult,
+    int_option,
+    job_timeout,
     run_bounded,
 )
 from app.services.scope import ScopeDefinition, validate_targets
@@ -44,8 +46,12 @@ class NmapPlugin(ScannerPlugin):
         if config.get("profile", "standard") not in PROFILES:
             errors.append(f"profile must be one of {sorted(PROFILES)}")
         rate = config.get("max_rate", 100)
-        if not isinstance(rate, int) or not 1 <= rate <= 10000:
+        if isinstance(rate, bool) or not isinstance(rate, int) or not 1 <= rate <= 10000:
             errors.append("max_rate must be an integer between 1 and 10000")
+        int_option(config, "timeout_seconds", 60, get_settings().scan_job_timeout_seconds, errors)
+        int_option(config, "host_timeout_minutes", 1, 120, errors)
+        if not isinstance(config.get("skip_ping", False), bool):
+            errors.append("skip_ping must be true or false")
         return errors
 
     def build_command(self, scope: ScopeDefinition, targets: list[str], options: dict[str, Any]) -> list[str]:
@@ -80,7 +86,7 @@ class NmapPlugin(ScannerPlugin):
         cmd = self.build_command(scope, targets, options)
         if should_cancel():  # cancelled while queued: never start nmap
             raise Cancelled("assessment cancelled by user")
-        xml = run_bounded(cmd, int(options.get("timeout_seconds", get_settings().scan_job_timeout_seconds)), should_cancel)
+        xml = run_bounded(cmd, job_timeout(options), should_cancel)
         return self.normalize_results(xml).restrict_to_scope(scope)
 
     def normalize_results(self, results: bytes) -> ScanResult:

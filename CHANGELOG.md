@@ -6,6 +6,49 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Upgrade notes
+- **`REDIS_PASSWORD` is now required** in `.env` (letters and digits; see `.env.example`).
+  Redis runs with `requirepass`, and the stack will not start without it.
+- The API refuses to start if `DMZ_SECRET_KEY` is a placeholder or under 32 characters, in
+  every environment (previously only when `DMZ_ENVIRONMENT=production`), and refuses to create
+  the first administrator with the `CHANGE-ME` example password or one under 12 characters.
+- NVD/KEV/EPSS import and sync now need a **super administrator** (the data is shared by all
+  organizations).
+
+### Security
+Fixes from the 0.2.0 security review.
+- High: the first-run super administrator could be created with the example password published
+  in `.env.example`. Startup now refuses it.
+- High: an organization administrator could reset the password of, deactivate or demote a super
+  administrator in the same organization. Only a super administrator can change one now.
+- High: outside `DMZ_ENVIRONMENT=production` tokens were signed with the public default key, so
+  anyone could forge a login. The key check now applies everywhere.
+- Nuclei jobs honour the scope's rate limit (`-rl` is capped at the scope's `max_rate`), and
+  Nuclei and Nmap options are validated: rate, severity list, `timeout_seconds` (never above
+  `DMZ_SCAN_JOB_TIMEOUT_SECONDS`), `host_timeout_minutes`, `skip_ping`; unknown Nuclei options are
+  rejected.
+- Changing a user's password or role, or deactivating them, revokes their refresh tokens.
+- Audit log addresses can no longer be chosen by the client: nginx overwrites
+  `X-Forwarded-For`, and the API trusts it only from private addresses
+  (`DMZ_FORWARDED_ALLOW_IPS`).
+- nginx limits login and token refresh to 10 requests a minute per client address. Failed logins
+  for unknown, wrong-password and locked accounts return the same message.
+- Non-CVE scanner findings get their own vulnerability record per organization, so one tenant's
+  import cannot change the text another tenant sees; NVD sync now replaces scanner-supplied CVE
+  titles.
+- Intelligence uploads are size-checked and gzip files are decompressed with a 512 MB limit.
+- PostgreSQL and Redis moved to an internal `data` network; the frontend container drops all
+  capabilities.
+- Images: edge, frontend and lab nginx 1.31-alpine, Node 26 build stage, and the backend image
+  applies Debian security updates at build time. Dependabot now also watches the compose files.
+- CI and release workflows pin every action to a commit SHA and Trivy to a digest; the release
+  tag reaches shell steps through `env`, not inline expansion.
+
+### Changed
+- Backend dependencies: cryptography 51.0.1, pyjwt 2.15.1, python-multipart 0.0.34, uvicorn
+  0.56.0, pydantic 2.14.4, reportlab 5.1.3 (pytest 9.2.0, mypy 2.4.1 for development).
+- actions/checkout, setup-python and setup-node v7.
+
 ### Fixed
 - The release workflow signs in to GHCR before generating image SBOMs, so the
   `assets` job works while the packages are still private.

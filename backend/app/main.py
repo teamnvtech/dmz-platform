@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from app.api.v1 import admin, assets, auth, discovery, environments, findings, firewalls, reporting, segmentation
-from app.core.config import get_settings
+from app.core.config import check_secrets, get_settings
 from app.core.db import SessionLocal
 from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging
@@ -22,13 +22,7 @@ VERSION = "0.2.0"
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     configure_logging()
-    s = get_settings()
-    if s.environment == "production":
-        key = s.secret_key.get_secret_value()
-        if key.lower().startswith("change-me") or len(key) < 32:
-            raise RuntimeError("DMZ_SECRET_KEY must be set to a random value of 32+ characters in production")
-        if s.encryption_key is None or s.encryption_key.get_secret_value().lower().startswith("change-me"):
-            raise RuntimeError("DMZ_ENCRYPTION_KEY must be set in production (generate with `dmzctl gen-key`)")
+    check_secrets(get_settings())
     with SessionLocal() as db:
         bootstrap(db)
     yield

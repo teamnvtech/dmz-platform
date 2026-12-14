@@ -9,7 +9,8 @@ x-backend: &backend
   env_file: .env
   environment:
     DMZ_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-dmz}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgresql:5432/${POSTGRES_DB:-dmz}
-    DMZ_REDIS_URL: redis://redis:6379/0
+    DMZ_REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}@redis:6379/0
+  networks: [default, data]
   depends_on:
     postgresql: { condition: service_healthy }
     redis: { condition: service_healthy }
@@ -27,6 +28,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-dmz}
     volumes: [pgdata:/var/lib/postgresql]
+    networks: [data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dmz} -d ${POSTGRES_DB:-dmz}"]
       interval: 5s
@@ -36,7 +38,11 @@ services:
 
   redis:
     image: redis:8-alpine
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    command: ["sh", "-c", 'exec redis-server --save "" --appendonly no --requirepass "$$REDIS_PASSWORD"']
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+    networks: [data]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -81,9 +87,10 @@ services:
     read_only: true
     tmpfs: [/tmp]
     security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
 
   nginx:
-    image: nginxinc/nginx-unprivileged:1.29-alpine
+    image: nginxinc/nginx-unprivileged:1.31-alpine
     volumes: [./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro]
     ports: ["${DMZ_HTTP_PORT:-8080}:8080"]
     depends_on: [backend, frontend]
@@ -91,6 +98,13 @@ services:
     read_only: true
     tmpfs: [/tmp]
     security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+
+networks:
+  # PostgreSQL and Redis live only on this internal network: no route out, and
+  # not on the network the scanner uses to reach targets.
+  data:
+    internal: true
 
 volumes:
   pgdata:

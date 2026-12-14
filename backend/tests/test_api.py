@@ -30,6 +30,9 @@ def test_login_lockout_and_refresh_rotation(client, admin_headers):
         assert client.post(f"{API}/auth/login", json={"email": email, "password": "wrong"}).status_code == 401
     r = client.post(f"{API}/auth/login", json={"email": email, "password": "a-very-long-password"})
     assert r.status_code == 401 and "locked" in r.json()["error"]["message"]
+    # A locked account and an unknown email get the same answer (no account enumeration).
+    unknown = client.post(f"{API}/auth/login", json={"email": f"nobody-{uuid.uuid4().hex[:6]}@acme.example", "password": "x"})
+    assert unknown.status_code == 401 and unknown.json()["error"]["message"] == r.json()["error"]["message"]
     # refresh rotation on the admin account
     r = (
         client.post(f"{API}/auth/login", json={"email": client.app_state_admin_email, "password": "correct horse battery staple"})

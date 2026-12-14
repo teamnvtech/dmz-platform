@@ -84,6 +84,26 @@ class PluginError(RuntimeError):
     pass
 
 
+def int_option(options: dict[str, Any], key: str, low: int, high: int, errors: list[str]) -> None:
+    """Validate an optional integer option (bool is rejected: it is an int subclass)."""
+    if key not in options:
+        return
+    v = options[key]
+    if isinstance(v, bool) or not isinstance(v, int) or not low <= v <= high:
+        errors.append(f"{key} must be an integer between {low} and {high}")
+
+
+def job_timeout(options: dict[str, Any]) -> int:
+    """The job's timeout, never above the configured maximum."""
+    from app.core.config import get_settings
+
+    cap = get_settings().scan_job_timeout_seconds
+    try:
+        return max(1, min(int(options.get("timeout_seconds", cap)), cap))
+    except (TypeError, ValueError):
+        return cap
+
+
 class Cancelled(PluginError):
     pass
 

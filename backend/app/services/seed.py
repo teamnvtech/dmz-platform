@@ -5,10 +5,12 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.core.config import get_settings, is_placeholder
 from app.core.security import hash_password
 from app.models.entities import ComplianceControl, ComplianceFramework, Organization, Role, User
 from app.services.compliance.mapper import catalog
+
+MIN_PASSWORD_LENGTH = 12
 
 
 def seed_compliance(db: Session) -> None:
@@ -47,9 +49,20 @@ def create_admin(db: Session, email: str, password: str, org_name: str = "Defaul
     return u
 
 
+def check_bootstrap_password(password: str) -> None:
+    """The first super administrator must not get the published example password."""
+    if is_placeholder(password) or len(password) < MIN_PASSWORD_LENGTH:
+        raise RuntimeError(
+            f"DMZ_BOOTSTRAP_ADMIN_PASSWORD must be your own password of {MIN_PASSWORD_LENGTH}+ characters, "
+            "not the CHANGE-ME placeholder from .env.example"
+        )
+
+
 def bootstrap(db: Session) -> None:
     seed_compliance(db)
     s = get_settings()
     if s.bootstrap_admin_email and s.bootstrap_admin_password and db.scalar(select(User.id).limit(1)) is None:
-        create_admin(db, s.bootstrap_admin_email, s.bootstrap_admin_password.get_secret_value())
+        password = s.bootstrap_admin_password.get_secret_value()
+        check_bootstrap_password(password)
+        create_admin(db, s.bootstrap_admin_email, password)
     db.commit()

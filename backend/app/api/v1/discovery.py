@@ -41,7 +41,11 @@ def create_job(body: JobIn, p: Principal = Depends(require(SCAN)), db: Session =
     errors = plugin.validate_configuration(body.options)
     if errors:
         raise DomainError("; ".join(errors))
-    opts = {**body.options, "max_rate": min(int(body.options.get("max_rate", scope_row.max_rate)), scope_row.max_rate)}
+    # The scope's rate limit is a ceiling for every plugin (Nmap --max-rate, Nuclei -rl).
+    cap = scope_row.max_rate
+    opts = {**body.options, "max_rate": min(int(body.options.get("max_rate", cap)), cap)}
+    if body.plugin == "nuclei":
+        opts["rate_limit"] = min(int(body.options.get("rate_limit", min(50, cap))), cap)
     batch_id = str(uuid.uuid4())
     jobs: list[Assessment] = []
     for index, job_targets in enumerate(plan, start=1):

@@ -64,6 +64,27 @@ class Settings(BaseSettings):
     bootstrap_admin_password: SecretStr | None = None
 
 
+PLACEHOLDER_PREFIXES = ("change-me",)
+
+
+def is_placeholder(value: str | None) -> bool:
+    """True for empty values and the CHANGE-ME placeholders shipped in .env.example
+    and in these defaults."""
+    return not value or value.strip().lower().startswith(PLACEHOLDER_PREFIXES)
+
+
+def check_secrets(s: "Settings") -> None:
+    """Refuse to start with a public or weak signing key, in every environment.
+    A default key would let anyone mint a token for any user."""
+    key = s.secret_key.get_secret_value()
+    if is_placeholder(key) or len(key) < 32:
+        raise RuntimeError(
+            'DMZ_SECRET_KEY must be set to a random value of 32+ characters (python -c "import secrets;print(secrets.token_urlsafe(48))")'
+        )
+    if s.environment == "production" and (s.encryption_key is None or is_placeholder(s.encryption_key.get_secret_value())):
+        raise RuntimeError("DMZ_ENCRYPTION_KEY must be set in production (generate with `dmzctl gen-key`)")
+
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings()

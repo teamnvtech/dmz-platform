@@ -29,8 +29,8 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
           cache: pip
@@ -57,8 +57,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
@@ -73,7 +73,7 @@ jobs:
   action:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Run the dmzctl GitHub Action on a sample with known critical findings
         id: audit
         uses: ./
@@ -91,7 +91,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [backend, frontend]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build images
         run: |
           docker build -t dmz-platform/backend:ci backend
@@ -101,6 +101,7 @@ jobs:
         run: |
           cp .env.example .env
           sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=ci-$(openssl rand -hex 12)|" .env
+          sed -i "s|^REDIS_PASSWORD=.*|REDIS_PASSWORD=$(openssl rand -hex 24)|" .env
           sed -i "s|^DMZ_SECRET_KEY=.*|DMZ_SECRET_KEY=$(openssl rand -hex 32)|" .env
           sed -i "s|^DMZ_ENCRYPTION_KEY=.*|DMZ_ENCRYPTION_KEY=$(docker run --rm --entrypoint dmzctl dmz-platform/backend:ci gen-key)|" .env
           sed -i "s|^DMZ_BOOTSTRAP_ADMIN_PASSWORD=.*|DMZ_BOOTSTRAP_ADMIN_PASSWORD=ci-admin-password-123|" .env
@@ -113,12 +114,12 @@ jobs:
         if: failure()
         run: docker compose -f docker-compose.yml -f lab/docker-compose.lab.yml logs --no-color | tail -300
       - name: SBOM (CycloneDX)
-        uses: anchore/sbom-action@v0
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: dmz-platform/backend:ci
           format: cyclonedx-json
           output-file: sbom-backend.cdx.json
       - name: Container vulnerability scan
         run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image \
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image \
             --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress dmz-platform/backend:ci
