@@ -6,10 +6,10 @@ Parsing is separated from fetching so feeds can be imported offline
 from __future__ import annotations
 
 import csv
-import gzip
 import io
 import logging
 import time
+import zlib
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -105,9 +105,24 @@ def parse_kev(payload: dict[str, Any]) -> list[KevRecord]:
     return out
 
 
+EPSS_MAX_UNCOMPRESSED = 512 * 1024 * 1024  # the full daily EPSS CSV is ~10 MB
+
+
+def _gunzip_limited(data: bytes, limit: int = EPSS_MAX_UNCOMPRESSED) -> bytes:
+    """Decompress gzip without letting a small file expand into gigabytes."""
+    d = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    try:
+        out = d.decompress(data, limit + 1)
+    except zlib.error as exc:
+        raise ValueError(f"not a valid gzip file ({exc})") from exc
+    if len(out) > limit or d.unconsumed_tail:
+        raise ValueError(f"decompressed file exceeds {limit // (1024 * 1024)} MB")
+    return out
+
+
 def parse_epss_csv(data: bytes) -> Iterator[tuple[str, float, float]]:
     if data[:2] == b"\x1f\x8b":
-        data = gzip.decompress(data)
+        data = _gunzip_limited(data)
     text = io.StringIO(data.decode())
     rows = (line for line in text if not line.startswith("#"))
     for row in csv.DictReader(rows):

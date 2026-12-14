@@ -265,7 +265,9 @@ def enrich_intelligence() -> dict:
                 v.epss_score, v.epss_percentile = epss[v.cve_id]
             if v.cve_id in nvd:
                 c = nvd[v.cve_id]
+                # NVD is authoritative for shared CVE records: replace any scanner-supplied text.
                 v.cvss_score, v.cvss_vector, v.description = c.cvss_score, c.cvss_vector, c.description or v.description
+                v.title = c.title or v.title
                 v.references, v.cwe_ids = c.references, c.cwe_ids
             v.last_intelligence_update = now
         db.commit()

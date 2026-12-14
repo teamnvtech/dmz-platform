@@ -14,12 +14,14 @@ RUN --mount=type=secret,id=ca,required=false \
 FROM python:3.13-slim
 ARG WITH_SCANNERS=false
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# Debian security updates are applied at build time (the slim base image can lag
+# behind fixes for OpenSSL, glibc and others), then Nmap for the scanner image.
 RUN --mount=type=secret,id=ca,required=false \
-    if [ "$WITH_SCANNERS" = "true" ]; then \
-      sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources; \
-      CA=""; if [ -f /run/secrets/ca ]; then CA="-o Acquire::https::CAInfo=/run/secrets/ca"; fi; \
-      apt-get $CA update && apt-get $CA install -y --no-install-recommends nmap && rm -rf /var/lib/apt/lists/*; \
-    fi \
+    sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources; \
+    CA=""; if [ -f /run/secrets/ca ]; then CA="-o Acquire::https::CAInfo=/run/secrets/ca"; fi; \
+    apt-get $CA update && apt-get $CA upgrade -y --no-install-recommends \
+    && if [ "$WITH_SCANNERS" = "true" ]; then apt-get $CA install -y --no-install-recommends nmap; fi \
+    && rm -rf /var/lib/apt/lists/* \
  && groupadd -r dmz && useradd -r -g dmz -d /app -s /usr/sbin/nologin dmz
 COPY --from=build /install /usr/local
 WORKDIR /app

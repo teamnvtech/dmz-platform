@@ -15,6 +15,9 @@ from app.models.entities import Organization, RefreshToken, User
 from app.schemas.common import LoginIn, OrganizationOut, RefreshIn, TokenOut, UserOut
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+# One message for a wrong password, an unknown email and a locked account, so the
+# response never confirms that an account exists.
+_LOGIN_FAILED = "Invalid credentials, or the account is temporarily locked after repeated failures"
 _DUMMY_HASH = "$2b$12$/A8dVuYKs0R5NzLhyBwgrum7UXsZQVTTAzdRrvYuW5k0u2cKn5uxG"
 
 
@@ -39,7 +42,7 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)) -> Tok
     if user and user.locked_until and user.locked_until > now:
         audit(db, action="auth.login_locked", resource_type="user", resource_id=user.id, org_id=user.organization_id, source_ip=ip)
         db.commit()
-        raise Unauthorized("Account temporarily locked after repeated failures")
+        raise Unauthorized(_LOGIN_FAILED)
     ok = verify_password(body.password, user.password_hash if user else _DUMMY_HASH)  # constant-ish time
     if not user or not ok or not user.is_active:
         if user:
@@ -49,7 +52,7 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)) -> Tok
                 user.failed_logins = 0
             audit(db, action="auth.login_failed", resource_type="user", resource_id=user.id, org_id=user.organization_id, source_ip=ip)
         db.commit()
-        raise Unauthorized("Invalid credentials")
+        raise Unauthorized(_LOGIN_FAILED)
     user.failed_logins = 0
     user.locked_until = None
     tokens = _issue(db, user)

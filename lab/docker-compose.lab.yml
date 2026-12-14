@@ -9,7 +9,7 @@
 # results come from the imported firewall configurations, not from these bridges.
 services:
   lab-web:
-    image: nginxinc/nginx-unprivileged:1.29-alpine
+    image: nginxinc/nginx-unprivileged:1.31-alpine
     networks:
       lab_ext_dmz: { ipv4_address: 172.20.10.10 }
       lab_app_dmz: { ipv4_address: 172.20.20.100 }

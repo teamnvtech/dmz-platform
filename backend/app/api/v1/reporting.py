@@ -13,7 +13,7 @@ from app.core.config import get_settings
 from app.core.crypto import get_box
 from app.core.db import get_db
 from app.core.deps import Principal, get_environment, require
-from app.core.errors import DomainError, NotFound
+from app.core.errors import DomainError, Forbidden, NotFound
 from app.core.rbac import ADMIN, READ, WRITE
 from app.models.entities import (
     ComplianceControl,
@@ -21,6 +21,7 @@ from app.models.entities import (
     FindingControlMapping,
     Integration,
     Report,
+    Role,
     SecurityFinding,
     Vulnerability,
 )
@@ -248,8 +249,17 @@ def del_integration(integration_id: uuid.UUID, p: Principal = Depends(require(AD
 
 
 # ----------------------------------------------------------- intelligence
+INTEL_MAX_BYTES = 200 * 1024 * 1024
+
+
+def _require_super_admin(p: Principal) -> None:
+    if p.role != Role.SUPER_ADMIN:
+        raise Forbidden("Vulnerability intelligence is shared by all organizations: only a super administrator can change it")
+
+
 @router.post("/intel/sync", status_code=202)
 def intel_sync(p: Principal = Depends(require(ADMIN))) -> dict:
+    _require_super_admin(p)
     if get_settings().offline_mode:
         raise DomainError("Offline mode: upload NVD/KEV/EPSS files to /intel/import instead")
     res = tasks.enrich_intelligence.delay()
@@ -263,11 +273,23 @@ def intel_import(
     p: Principal = Depends(require(ADMIN)),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Offline (air-gapped) intelligence import: NVD API JSON, CISA KEV JSON, or FIRST EPSS CSV(.gz)."""
+    """Offline (air-gapped) intelligence import: NVD API JSON, CISA KEV JSON, or FIRST EPSS CSV(.gz).
+    Vulnerability intelligence is shared by every organization, so only a super
+    administrator may change it."""
     from datetime import UTC, datetime
 
-    data = file.file.read(200 * 1024 * 1024)
-    now = datetime.now(UTC)
+    _require_super_admin(p)
+    data = file.file.read(INTEL_MAX_BYTES + 1)
+    if len(data) > INTEL_MAX_BYTES:
+        raise DomainError(f"File too large (limit {INTEL_MAX_BYTES // (1024 * 1024)} MB)")
+    try:
+        return _apply_intel(db, p, feed, data, datetime.now(UTC))
+    except (ValueError, KeyError, TypeError) as exc:  # malformed JSON/CSV, or a gzip over the size limit
+        db.rollback()
+        raise DomainError(f"Could not read the {feed} file: {exc}") from exc
+
+
+def _apply_intel(db: Session, p: Principal, feed: str, data: bytes, now) -> dict:
     n = 0
     if feed == "nvd":
         for c in parse_nvd(json.loads(data)):

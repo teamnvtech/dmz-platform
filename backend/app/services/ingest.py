@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.models.entities import (
     Asset,
     AssetVulnerability,
+    Environment,
     FindingType,
     Service,
     Severity,
@@ -72,9 +73,12 @@ class AssetCache:
         return svc
 
 
-def upsert_vulnerability(db: Session, v: NormalizedVuln, cve: str | None) -> Vulnerability:
+def upsert_vulnerability(db: Session, v: NormalizedVuln, cve: str | None, org_id: uuid.UUID | None = None) -> Vulnerability:
+    """CVE records are shared intelligence (NVD data overwrites scanner text).
+    Non-CVE scanner findings are keyed per organization, so one tenant's import
+    can never change the text or score another tenant sees."""
     key_col = Vulnerability.cve_id if cve else Vulnerability.external_id
-    key = cve or v.external_id or f"{v.source}:{v.title[:150]}"
+    key = cve or f"{org_id or 'global'}:{v.external_id or f'{v.source}:{v.title[:150]}'}"[:200]
     vuln = db.scalar(select(Vulnerability).where(key_col == key))
     if vuln is None:
         vuln = Vulnerability(
@@ -103,6 +107,7 @@ def ingest(
     db: Session, environment_id: uuid.UUID, result: ScanResult, *, source: str, default_asset_ip: str | None = None
 ) -> dict[str, int]:
     now = datetime.now(UTC)
+    org_id = db.scalar(select(Environment.organization_id).where(Environment.id == environment_id))
     stats = {"assets_created": 0, "assets_updated": 0, "services": 0, "findings": 0}
     cache = AssetCache(db, environment_id, [h.ip for h in result.hosts] + [v.target_ip or default_asset_ip or "" for v in result.vulns])
     for h in result.hosts:
@@ -130,7 +135,7 @@ def ingest(
             db.flush()
         svc = cache.service(a, v.port, v.protocol, create=False) if v.port else None
         for cve in v.cve_ids or [None]:
-            vuln = upsert_vulnerability(db, v, cve)
+            vuln = upsert_vulnerability(db, v, cve, org_id)
             fp = fingerprint("vuln", a.id, vuln.id, v.port, v.component)
             ftype = FindingType.WEB if v.finding_type == "web" else FindingType.VULNERABILITY
             f = upsert_finding(

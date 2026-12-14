@@ -3,7 +3,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.api.helpers import log_action
@@ -13,7 +13,7 @@ from app.core.errors import Conflict, Forbidden, NotFound
 from app.core.pagination import Page, PageParams, paginate
 from app.core.rbac import ADMIN, AUDIT
 from app.core.security import hash_password
-from app.models.entities import AuditLog, Notification, Organization, Role, User
+from app.models.entities import AuditLog, Notification, Organization, RefreshToken, Role, User
 from app.schemas.common import OrganizationCreate, OrganizationOut, UserCreate, UserOut, UserUpdate
 
 router = APIRouter(tags=["administration"])
@@ -82,17 +82,26 @@ def update_user(user_id: uuid.UUID, body: UserUpdate, p: Principal = Depends(req
     u = db.get(User, user_id)
     if u is None or u.organization_id != p.org_id:
         raise NotFound("User not found")
-    if body.role == Role.SUPER_ADMIN and p.role != Role.SUPER_ADMIN:
-        raise Forbidden("Only a super administrator can grant super administrator")
+    if Role.SUPER_ADMIN in (body.role, u.role) and p.role != Role.SUPER_ADMIN:
+        # Otherwise an organization administrator could reset a super administrator's
+        # password and sign in as them, or deactivate or demote them.
+        raise Forbidden("Only a super administrator can change a super administrator")
     if u.id == p.user.id and (body.role or body.is_active is False):
         raise Forbidden("You cannot change your own role or deactivate yourself")
     changes = body.model_dump(exclude_unset=True)
+    end_sessions = False
     if "password" in changes:
         pw = changes.pop("password")
         if pw:
             u.password_hash = hash_password(pw)
+            end_sessions = True
+    if ("role" in changes and changes["role"] not in (None, u.role)) or changes.get("is_active") is False:
+        end_sessions = True
     for k, v in changes.items():
         setattr(u, k, v)
+    if end_sessions:
+        # A reset password, new role or deactivation must not leave old sessions signed in.
+        db.execute(update(RefreshToken).where(RefreshToken.user_id == u.id, RefreshToken.revoked.is_(False)).values(revoked=True))
     log_action(db, p, "user.update", "user", u.id, fields=sorted(body.model_dump(exclude_unset=True)))
     db.commit()
     return u

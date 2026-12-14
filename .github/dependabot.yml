@@ -11,6 +11,11 @@ updates:
   - package-ecosystem: docker
     directories: [/backend, /frontend]
     schedule: { interval: weekly }
+  # Images referenced from docker-compose.yml and the lab compose files (edge nginx,
+  # PostgreSQL, Redis, lab targets) are not covered by the Dockerfile entries above.
+  - package-ecosystem: docker-compose
+    directories: [/, /lab]
+    schedule: { interval: weekly }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }

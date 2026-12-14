@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from defusedxml import ElementTree as SafeET
 
 from app.core.config import get_settings
-from app.services.plugins.base import NormalizedVuln, PluginError, ScannerPlugin, ScanResult, run_bounded
+from app.services.plugins.base import NormalizedVuln, PluginError, ScannerPlugin, ScanResult, int_option, job_timeout, run_bounded
 from app.services.scope import Resolver, ScopeDefinition, default_resolver, validate_target
 
 CVE_RE = re.compile(r"CVE-\d{4}-\d{4,}")
@@ -55,6 +55,26 @@ class NucleiPlugin(ScannerPlugin):
     executes_network_traffic = True
     accepted_formats = ("nuclei-jsonl",)
     EXCLUDED_TAGS = "dos,intrusive,fuzz,bruteforce,brute-force"
+    SEVERITIES = {"info", "low", "medium", "high", "critical", "unknown"}
+
+    def validate_configuration(self, config: dict[str, Any]) -> list[str]:
+        errors: list[str] = []
+        int_option(config, "rate_limit", 1, 10000, errors)
+        int_option(config, "max_rate", 1, 10000, errors)
+        int_option(config, "timeout_seconds", 60, get_settings().scan_job_timeout_seconds, errors)
+        sev = config.get("severity", "medium,high,critical")
+        if not isinstance(sev, str) or not sev or not set(sev.split(",")) <= self.SEVERITIES:
+            errors.append(f"severity must be a comma-separated list of {sorted(self.SEVERITIES)}")
+        unknown = set(config) - {"rate_limit", "max_rate", "timeout_seconds", "severity"}
+        if unknown:
+            errors.append(f"unknown options: {sorted(unknown)}")
+        return errors
+
+    @staticmethod
+    def _rate(options: dict[str, Any]) -> int:
+        """Requests per second: rate_limit, never above the scope's max_rate."""
+        cap = int(options.get("max_rate", 10000))
+        return max(1, min(int(options.get("rate_limit", min(50, cap))), cap))
 
     def _validated_targets(
         self, scope: ScopeDefinition, targets: list[str], resolver: Resolver = default_resolver
@@ -105,7 +125,7 @@ class NucleiPlugin(ScannerPlugin):
                 "-no-interactsh",
                 "-disable-redirects",
                 "-rl",
-                str(options.get("rate_limit", 50)),
+                str(self._rate(options)),
                 "-etags",
                 self.EXCLUDED_TAGS,
                 "-severity",
@@ -119,7 +139,10 @@ class NucleiPlugin(ScannerPlugin):
     def execute_assessment(
         self, scope: ScopeDefinition, targets: list[str], options: dict[str, Any], should_cancel: Callable[[], bool] = lambda: False
     ) -> ScanResult:
-        deadline = time.monotonic() + int(options.get("timeout_seconds", 3600))
+        errors = self.validate_configuration(options)
+        if errors:
+            raise PluginError("; ".join(errors))
+        deadline = time.monotonic() + job_timeout(options)
         raw = b""
         for cmd, target_list in self.build_commands(scope, targets, options):
             with tempfile.NamedTemporaryFile("w", suffix=".txt") as f:

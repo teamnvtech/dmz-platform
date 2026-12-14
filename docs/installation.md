@@ -11,15 +11,28 @@
 cp .env.example .env
 docker compose run --rm --no-deps backend dmzctl gen-key   # paste into DMZ_ENCRYPTION_KEY
 python3 -c "import secrets;print(secrets.token_urlsafe(48))" # paste into DMZ_SECRET_KEY
+python3 -c "import secrets;print(secrets.token_hex(24))"     # paste into REDIS_PASSWORD
+# set DMZ_BOOTSTRAP_ADMIN_PASSWORD to your own password (12+ characters)
 docker compose up -d --build
 ```
 
-The API applies database migrations on start. The first administrator is created from
+The API applies database migrations on start. It refuses to start while `DMZ_SECRET_KEY` is a
+placeholder or shorter than 32 characters (in every environment), or while the bootstrap admin
+password is still the `CHANGE-ME` example. The first administrator is created from
 `DMZ_BOOTSTRAP_ADMIN_EMAIL`/`PASSWORD` only when the database has no users; change the password
 after first login and remove it from `.env`.
 
 Behind a TLS-intercepting proxy, pass its CA to builds without baking it into images:
 `docker build --secret id=ca,src=/path/to/ca.pem ...`.
+
+## Networks and client addresses
+
+PostgreSQL and Redis sit on an internal `data` network with no route out; Redis requires
+`REDIS_PASSWORD`. The edge nginx overwrites `X-Forwarded-For` with the real client address, and
+the API trusts that header only from private addresses (`DMZ_FORWARDED_ALLOW_IPS`), so audit
+log addresses cannot be chosen by the client. If a load balancer sits in front of nginx, enable
+nginx's realip module for it. nginx also limits login and token refresh to 10 requests a minute
+per client address.
 
 ## Placing the scanner worker
 
@@ -31,7 +44,7 @@ in different segments.
 ## Production checklist
 
 - [ ] `DMZ_ENVIRONMENT=production` (the API refuses to start with default or short secrets).
-- [ ] Unique `DMZ_SECRET_KEY`, `DMZ_ENCRYPTION_KEY` and database password. Back up the
+- [ ] Unique `DMZ_SECRET_KEY`, `DMZ_ENCRYPTION_KEY`, `REDIS_PASSWORD` and database password. Back up the
       encryption key separately; without it stored configurations cannot be decrypted.
 - [ ] TLS in front of nginx (or terminate TLS in nginx) and set `DMZ_CORS_ORIGINS` to your URL.
 - [ ] OIDC with MFA for users (`DMZ_OIDC_*`); keep one break-glass local admin.
