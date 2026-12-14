@@ -38,14 +38,63 @@ services:
       lab_db: { ipv4_address: 10.20.0.5 }
     restart: unless-stopped
 
+  # ---- Seven lab firewalls on the management network (10.99.0.0/24) ----
+  # Five answer like the vendor's read-only configuration API (simulated, no
+  # vendor images or licenses). The iptables and nftables devices are real:
+  # the ruleset is loaded into the container's kernel and served live.
+  # Edit a file under samples/firewalls/ and pull again to see drift detection.
+  fw-asa: &fwsim
+    build: { context: ./lab/fwsim }
+    image: dmz-platform/fwsim:local
+    environment: &fwenv { VENDOR: cisco_asa, CONFIG_FILE: /samples/cisco-asa.cfg, SIM_USER: dmz-readonly, SIM_SECRET: "${LAB_FW_SECRET:-lab-only-not-a-secret}" }
+    volumes: [./samples/firewalls:/samples:ro]
+    networks: { lab_mgmt: { ipv4_address: 10.99.0.11 } }
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    restart: unless-stopped
+  fw-fortigate:
+    <<: *fwsim
+    environment: { <<: *fwenv, VENDOR: fortigate, CONFIG_FILE: /samples/fortigate.conf }
+    networks: { lab_mgmt: { ipv4_address: 10.99.0.12 } }
+  fw-paloalto:
+    <<: *fwsim
+    environment: { <<: *fwenv, VENDOR: paloalto, CONFIG_FILE: /samples/paloalto.xml }
+    networks: { lab_mgmt: { ipv4_address: 10.99.0.13 } }
+  fw-opnsense:
+    <<: *fwsim
+    environment: { <<: *fwenv, VENDOR: opnsense, CONFIG_FILE: /samples/pfsense.xml }
+    networks: { lab_mgmt: { ipv4_address: 10.99.0.14 } }
+  fw-checkpoint:
+    <<: *fwsim
+    environment: { <<: *fwenv, VENDOR: checkpoint, CONFIG_FILE: /samples/checkpoint.json }
+    networks: { lab_mgmt: { ipv4_address: 10.99.0.15 } }
+  fw-iptables:
+    <<: *fwsim
+    environment: { <<: *fwenv, VENDOR: iptables-live, CONFIG_FILE: /samples/iptables.rules }
+    networks: { lab_mgmt: { ipv4_address: 10.99.0.16 } }
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW]   # to load rules into this container's own network namespace only
+    tmpfs: [/run]
+  fw-nftables:
+    <<: *fwsim
+    environment: { <<: *fwenv, VENDOR: nftables-live, CONFIG_FILE: /samples/nftables.conf }
+    networks: { lab_mgmt: { ipv4_address: 10.99.0.17 } }
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW]
+    tmpfs: [/run]
+
   scanner-worker:
-    networks: [default, lab_ext_dmz, lab_app_dmz]
+    networks: [default, lab_ext_dmz, lab_app_dmz, lab_mgmt]
 
 networks:
   lab_ext_dmz:
     ipam: { config: [{ subnet: 172.20.10.0/24 }] }
   lab_app_dmz:
     ipam: { config: [{ subnet: 172.20.20.0/24 }] }
+  lab_mgmt:
+    internal: true
+    ipam: { config: [{ subnet: 10.99.0.0/24 }] }
   lab_db:
     internal: true
     ipam: { config: [{ subnet: 10.20.0.0/24 }] }

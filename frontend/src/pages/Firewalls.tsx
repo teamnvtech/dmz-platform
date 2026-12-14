@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api/client";
-import type { Finding, Firewall, Rule } from "../api/types";
+import type { FirewallConnection, Scope, Finding, Firewall, Rule } from "../api/types";
 import { useEnv } from "../components/env";
 import { FindingDrawer } from "../components/FindingDrawer";
 import { Badge, Button, Card, ErrorText, fmtDate, Input, Label, PageHeader, Select, SeverityBadge, StatusBadge, Table, Td } from "../components/ui";
@@ -50,7 +50,13 @@ function FirewallDetail({ id }: { id: string }) {
   const rules = useQuery({ queryKey: ["rules", id], queryFn: () => api.get<Rule[]>(`/firewalls/${id}/rules`) });
   const findings = useQuery({ queryKey: ["fw-findings", id], queryFn: () => api.get<Finding[]>(`/firewalls/${id}/findings`) });
   const [sel, setSel] = useState<string | null>(null);
-  const [tab, setTab] = useState<"findings" | "rules">("findings");
+  const [tab, setTab] = useState<"findings" | "rules" | "connection">("findings");
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ["rules", id] }); void qc.invalidateQueries({ queryKey: ["fw-findings", id] }); void qc.invalidateQueries({ queryKey: ["firewall", id] }); void qc.invalidateQueries({ queryKey: ["firewalls"] }); };
+  const conn = useQuery({ queryKey: ["fw-conn", id], queryFn: () => api.get<FirewallConnection>(`/firewalls/${id}/connection`) });
+  const pull = useMutation({
+    mutationFn: () => api.post<{ task_id: string; result: { version?: number; rules?: number; unchanged?: boolean; drift?: Record<string, string[]> | null; error?: string } | null }>(`/firewalls/${id}/collect`),
+    onSuccess: () => { refresh(); setTimeout(refresh, 4000); },
+  });
   const upload = useMutation({
     mutationFn: (file: File) => { const fd = new FormData(); fd.append("file", file); return api.upload<{ version: number; rules: number; warnings: string[]; drift: Record<string, string[]> | null }>(`/firewalls/${id}/configurations`, fd); },
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ["rules", id] }); void qc.invalidateQueries({ queryKey: ["fw-findings", id] }); void qc.invalidateQueries({ queryKey: ["firewall", id] }); },
@@ -58,9 +64,17 @@ function FirewallDetail({ id }: { id: string }) {
   const open = findings.data?.filter((f) => !["resolved", "mitigated", "false_positive"].includes(f.status)) ?? [];
   return (
     <Card title={`${fw.data?.hostname ?? ""} · ${fw.data?.vendor ?? ""} · imported ${fmtDate(fw.data?.last_imported_at)}`}
-      actions={<label className="cursor-pointer rounded-md bg-cyan-600 px-3 py-1.5 text-sm text-white">Upload configuration
-        <input type="file" hidden onChange={(e) => e.target.files?.[0] && upload.mutate(e.target.files[0])} /></label>}>
-      <ErrorText error={upload.error} />
+      actions={<>
+        {conn.data?.url && <Button onClick={() => pull.mutate()} disabled={pull.isPending}>{pull.isPending ? "Pulling…" : "Pull live config"}</Button>}
+        <label className="cursor-pointer rounded-md border border-slate-300 px-3 py-1.5 text-sm dark:border-navy-600">Upload configuration
+          <input type="file" hidden onChange={(e) => e.target.files?.[0] && upload.mutate(e.target.files[0])} /></label></>}>
+      <ErrorText error={upload.error ?? pull.error} />
+      {fw.data?.last_collected_at && <p className="mb-2 text-xs text-slate-500">Last pulled live {fmtDate(fw.data.last_collected_at)} from {conn.data?.url}</p>}
+      {fw.data?.last_collection_error && <p className="mb-2 text-sm text-red-500">Last live pull failed: {fw.data.last_collection_error}</p>}
+      {pull.data && (pull.data.result?.version
+        ? pull.data.result.unchanged ? <p className="mb-3 text-sm text-emerald-500">Pulled: configuration unchanged (version {pull.data.result.version}).</p>
+        : <p className="mb-3 text-sm text-emerald-500">Pulled version {pull.data.result.version}: {pull.data.result.rules} rules.{pull.data.result.drift ? " Configuration drift detected since the previous version." : ""}</p>
+        : !pull.data.result && <p className="mb-3 text-sm">Pull queued on the scanner worker.</p>)}
       {upload.data && (
         <p className="mb-3 text-sm">Imported version {upload.data.version}: {upload.data.rules} rules.
           {upload.data.drift && ` Drift: +${upload.data.drift.added?.length ?? 0} / -${upload.data.drift.removed?.length ?? 0} / ~${upload.data.drift.modified?.length ?? 0}.`}
@@ -69,8 +83,11 @@ function FirewallDetail({ id }: { id: string }) {
       <div className="mb-3 flex gap-2">
         <Button variant={tab === "findings" ? "primary" : "secondary"} onClick={() => setTab("findings")}>Findings ({open.length})</Button>
         <Button variant={tab === "rules" ? "primary" : "secondary"} onClick={() => setTab("rules")}>Normalized rules ({rules.data?.length ?? 0})</Button>
+        <Button variant={tab === "connection" ? "primary" : "secondary"} onClick={() => setTab("connection")}>Live connection{conn.data?.url ? " ✓" : ""}</Button>
       </div>
-      {tab === "findings" ? (
+      {tab === "connection" ? (
+        conn.data ? <ConnectionForm key={`${id}-${conn.dataUpdatedAt}`} id={id} vendor={fw.data?.vendor ?? ""} current={conn.data} /> : <p className="text-sm text-slate-500">Loading…</p>
+      ) : tab === "findings" ? (
         <Table head={["Severity", "Check", "Finding", "Rule", "Confidence", "Status"]} empty={open.length === 0}>
           {open.map((f) => (
             <tr key={f.id} className="cursor-pointer hover:bg-slate-50 dark:hover:bg-navy-800" onClick={() => setSel(f.id)}>
@@ -94,5 +111,48 @@ function FirewallDetail({ id }: { id: string }) {
       )}
       <FindingDrawer id={sel} onClose={() => setSel(null)} />
     </Card>
+  );
+}
+
+const HINT: Record<string, string> = {
+  paloalto: "PAN-OS XML API. URL: https://<mgmt-ip>. Username and password of a read-only admin (or leave the username empty and put an API key in the secret).",
+  fortigate: "FortiOS REST API. URL: https://<mgmt-ip>. Secret: a REST API administrator token with a read-only profile.",
+  checkpoint: "Management API on the management server. URL: https://<mgmt-server>. Read-only administrator username and password. The session is opened read-only.",
+  cisco_asa: "ASA REST API agent. URL: https://<mgmt-ip>. A user allowed to run 'show running-config'.",
+  opnsense: "OPNsense API. URL: https://<mgmt-ip>. Username: API key. Secret: API secret (privilege: Diagnostics: Configuration History).",
+};
+
+function ConnectionForm({ id, vendor, current }: { id: string; vendor: string; current?: FirewallConnection }) {
+  const { envId } = useEnv();
+  const qc = useQueryClient();
+  const scopes = useQuery({ queryKey: ["scopes", envId], queryFn: () => api.get<Scope[]>("/scopes", { environment_id: envId }), enabled: !!envId });
+  const [f, setF] = useState({ url: current?.url ?? "", username: current?.username ?? "", secret: "", method: current?.method ?? current?.methods[0] ?? "http", verify_tls: current?.verify_tls ?? true, scope_id: current?.scope_id ?? "" });
+  const save = useMutation({
+    mutationFn: () => api.put(`/firewalls/${id}/connection`, { ...f, secret: f.secret === "" ? undefined : f.secret }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["fw-conn", id] }),
+  });
+  const remove = useMutation({ mutationFn: () => api.del(`/firewalls/${id}/connection`), onSuccess: () => void qc.invalidateQueries({ queryKey: ["fw-conn", id] }) });
+  return (
+    <div className="max-w-2xl space-y-3">
+      <p className="text-xs text-slate-500">
+        The platform only reads configuration. It never changes a firewall. Use a read-only account. The secret is stored encrypted and never shown again.
+        The management address must be inside an approved scope, and pulls run from the scanner worker.
+      </p>
+      <p className="text-xs text-slate-500">{f.method === "http" ? "Plain HTTP(S) GET of a URL that returns the configuration text (for example an agent printing iptables-save), with optional basic authentication." : HINT[vendor]}</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Label text="URL"><Input placeholder="https://10.99.0.11" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} /></Label>
+        <Label text="Method"><Select value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}>{(current?.methods ?? ["http"]).map((m) => <option key={m} value={m}>{m === "auto" ? "Vendor API" : "HTTP(S) URL"}</option>)}</Select></Label>
+        <Label text="Username / API key"><Input autoComplete="off" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} /></Label>
+        <Label text={current?.has_secret ? "Secret (stored; leave blank to keep)" : "Password / token / API secret"}><Input type="password" autoComplete="new-password" value={f.secret} onChange={(e) => setF({ ...f, secret: e.target.value })} /></Label>
+        <Label text="Approved scope containing the management address"><Select value={f.scope_id} onChange={(e) => setF({ ...f, scope_id: e.target.value })}><option value="" />{scopes.data?.filter((s) => s.is_active).map((s) => <option key={s.id} value={s.id}>{s.name}{s.approved_at ? "" : " (not approved)"}</option>)}</Select></Label>
+        <Label text="TLS certificate"><Select value={String(f.verify_tls)} onChange={(e) => setF({ ...f, verify_tls: e.target.value === "true" })}><option value="true">Verify (recommended)</option><option value="false">Do not verify (self-signed lab device)</option></Select></Label>
+      </div>
+      <ErrorText error={save.error ?? remove.error} />
+      {save.isSuccess && <p className="text-sm text-emerald-500">Connection saved. Use “Pull live config”.</p>}
+      <div className="flex gap-2">
+        <Button onClick={() => save.mutate()} disabled={!f.url || !f.scope_id}>Save connection</Button>
+        {current?.url && <Button variant="danger" onClick={() => remove.mutate()}>Remove</Button>}
+      </div>
+    </div>
   );
 }

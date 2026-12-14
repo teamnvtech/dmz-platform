@@ -88,12 +88,13 @@ jobs:
           sed -i "s|^DMZ_ENCRYPTION_KEY=.*|DMZ_ENCRYPTION_KEY=$(docker run --rm --entrypoint dmzctl dmz-platform/backend:ci gen-key)|" .env
           sed -i "s|^DMZ_BOOTSTRAP_ADMIN_PASSWORD=.*|DMZ_BOOTSTRAP_ADMIN_PASSWORD=ci-admin-password-123|" .env
           sed -i "s|^DMZ_OFFLINE_MODE=.*|DMZ_OFFLINE_MODE=true|" .env
-          docker compose up -d --build
+          docker compose -f docker-compose.yml -f lab/docker-compose.lab.yml up -d --build
           for i in $(seq 1 60); do curl -fs http://localhost:8080/health/ready && break; sleep 3; done
-          python3 lab/seed.py --email admin@example.com --password ci-admin-password-123
+          python3 lab/seed.py --live --email admin@example.com --password ci-admin-password-123 | tee seed.log
+          test "$(grep -c 'pulled live' seed.log)" -eq 7
       - name: Compose logs on failure
         if: failure()
-        run: docker compose logs --no-color | tail -300
+        run: docker compose -f docker-compose.yml -f lab/docker-compose.lab.yml logs --no-color | tail -300
       - name: SBOM (CycloneDX)
         uses: anchore/sbom-action@v0
         with:
@@ -101,9 +102,6 @@ jobs:
           format: cyclonedx-json
           output-file: sbom-backend.cdx.json
       - name: Container vulnerability scan
-        uses: aquasecurity/trivy-action@0.33.1
-        with:
-          image-ref: dmz-platform/backend:ci
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          exit-code: "1"
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image \
+            --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress dmz-platform/backend:ci

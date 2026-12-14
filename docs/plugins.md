@@ -70,3 +70,11 @@ Plugins that send traffic set `executes_network_traffic = True` and implement
 4. Return results through `ScanResult.restrict_to_scope(scope)` so nothing out of scope is stored.
 
 Register the plugin in `plugins/registry.py` and add a sample under `samples/scanners/`.
+
+## Live collectors
+
+Location: `backend/app/services/firewall/collectors.py`. A collector is a function
+`(httpx.Client, ConnectionSettings) -> (filename, bytes)` registered in `VENDOR_COLLECTORS`.
+It must only read, use the vendor's documented export interface, and return exactly what the
+vendor's parser accepts. Add the vendor to `lab/fwsim/device.py` so the collector is tested
+over real HTTP (`backend/tests/test_collection.py`) without vendor images.

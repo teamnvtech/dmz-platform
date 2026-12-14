@@ -11,8 +11,13 @@ celery.conf.update(
     task_acks_late=True,
     worker_prefetch_multiplier=1,
     task_track_started=True,
-    task_routes={"app.workers.tasks.run_assessment": {"queue": "scanner"}, "app.workers.tasks.validate_connectivity": {"queue": "scanner"}},
+    task_routes={
+        "app.workers.tasks.run_assessment": {"queue": "scanner"},
+        "app.workers.tasks.validate_connectivity": {"queue": "scanner"},
+        "app.workers.tasks.collect_firewall": {"queue": "scanner"},
+    },
     beat_schedule={
+        "firewall-collect-daily": {"task": "app.workers.tasks.collect_all_firewalls", "schedule": crontab(hour=2, minute=30)},
         "intel-sync-daily": {"task": "app.workers.tasks.sync_intelligence", "schedule": crontab(hour=3, minute=15)},
         "reanalyze-hourly": {"task": "app.workers.tasks.reanalyze_all", "schedule": crontab(minute=5)},
     },

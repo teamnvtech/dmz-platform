@@ -17,6 +17,7 @@ critical bug on an isolated host, and you can see *why*.
 | Area | Capability |
 | --- | --- |
 | **Firewall analysis** | Parses Cisco ASA, FortiGate, Palo Alto PAN-OS, Check Point (Management API export), pfSense/OPNsense, iptables and nftables into one normalized model. Rule-order-aware checks for any/any rules, shadowed and redundant rules, Internet-to-internal access, exposed management, risky services, missing logging, overly broad NAT, configuration drift between versions and more (FW-001…FW-017). |
+| **Live collection** | Optionally pulls each firewall's configuration over its read-only management API (PAN-OS XML API, FortiOS REST, Check Point Management API, ASA REST API, OPNsense API, or any HTTPS URL), on demand and daily. Credentials are encrypted, the management address must be inside an approved scope, and unchanged configurations are not re-imported. |
 | **Segmentation** | Models zones (Internet, external/application DMZ, corporate LAN, database, management…) and compares intended policy with *configured* (firewall), *observed* (scans) and *documented* connectivity. Flags DMZ-to-internal paths, missing zone isolation and policy violations (SEG-001…SEG-007). |
 | **Exposure correlation** | Builds a reachability graph from firewall flows, NAT and observed services, then finds attack paths from the Internet through DMZ assets to sensitive zones. A hop only counts as exploitable when a vulnerability exists on a port the path actually reaches. |
 | **Explainable risk** | Every finding gets a 0–100 contextual score with the factors that produced it (CVSS, KEV, EPSS, exposure, reachability, asset criticality, compensating controls). Scores prioritize; they are not probabilities. |
@@ -42,18 +43,36 @@ Open <http://localhost:8080> and sign in with `DMZ_BOOTSTRAP_ADMIN_EMAIL` / `DMZ
 
 ### Try it with the demo lab
 
-The lab adds isolated Docker networks that mirror a classic three-tier DMZ, then seeds
-sample firewall configurations from seven vendors and five scanner reports:
+The lab adds isolated Docker networks that mirror a classic three-tier DMZ, four small target
+containers, and **seven firewall devices** on a management network that the platform pulls
+configurations from live:
 
 ```bash
 docker compose -f docker-compose.yml -f lab/docker-compose.lab.yml up -d --build
-python3 lab/seed.py --email admin@example.com --password '<your bootstrap password>'
+python3 lab/seed.py --live --email admin@example.com --password '<your bootstrap password>'
 ```
+
+| Device | Vendor | What it is |
+| --- | --- | --- |
+| `edge-asa-01` | Cisco ASA | Simulated ASA REST API |
+| `dmz-fgt-01` | FortiGate | Simulated FortiOS REST API |
+| `core-pa-01` | Palo Alto | Simulated PAN-OS XML API |
+| `lab-opnsense-01` | OPNsense | Simulated OPNsense API |
+| `cp-gw-01` | Check Point | Simulated Management API |
+| `web-01-host-fw` | iptables | **Real** ruleset loaded in the container's kernel, served from `iptables-save` |
+| `app-01-host-fw` | nftables | **Real** ruleset loaded in the container's kernel, served from `nft list ruleset` |
+
+The five commercial devices are *API simulators*, not firewall emulators: they serve the sample
+configurations in `samples/firewalls/` through the same endpoints, authentication and response
+shapes as the real products, so no vendor images or licenses are needed (all seven share one
+small image). Edit a sample file and press **Pull live config** to see drift detection.
+Against real devices you use the same feature with your device's URL and a read-only account.
 
 Choose the **DMZ Lab** environment. Under **Risk Intelligence** you will see the path
 `Internet → dmz-web-01 → dmz-app-01 → int-db-01 → Corporate LAN`, with the firewall rule
 and vulnerability behind every hop. Add `--scan` to the seed command to run a real,
-scope-restricted Nmap discovery of the lab networks.
+scope-restricted Nmap discovery of the lab networks. Without `--live` the seed uploads the
+sample files instead of pulling them.
 
 ### CLI only: audit a firewall config in CI
 

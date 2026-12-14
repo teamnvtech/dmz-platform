@@ -19,7 +19,7 @@
 | Assets | `/assets` (filter), `/assets/import`, `/assets/export` (CSV), `/assets/{id}` (PATCH `authorized` to confirm), `/assets/{id}/services`, `/assets/{id}/vulnerabilities`, `/asset-categories` |
 | Discovery | `/discovery/jobs` (+ cancel, results), `/imports`, `/integrations/plugins`, `/connectivity/validate` |
 | Findings | `/findings` (filter by type, severity, status, asset), `/findings/{id}` (GET detail, PATCH status/owner), `/findings/{id}/remediation`, `/findings/{id}/evidence`, `/evidence/{id}`, `/remediation-tasks`, `/vulnerabilities` |
-| Firewalls | `/firewalls`, `/firewalls/vendors`, `/firewalls/{id}/configurations`, `/rules`, `/findings`, `/analyze` |
+| Firewalls | `/firewalls`, `/firewalls/vendors`, `/firewalls/{id}/configurations`, `/rules`, `/findings`, `/analyze`, `/connection` (GET/PUT/DELETE, admin), `/collect` (pull live, scan permission) |
 | Segmentation and risk | `/topology`, `/topology/import`, `/connectivity`, `/analysis/run`, `/risk/scenarios`, `/risk/graph` |
 | Compliance | `/compliance/frameworks`, `/compliance/summary`, `/compliance/mappings/{id}` |
 | Reports | `/reports/types`, `/reports`, `/reports/{id}/download` |

@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Live firewall configuration collection over read-only management APIs (PAN-OS, FortiOS,
+  Check Point, ASA REST API, OPNsense, generic HTTPS), on demand and daily, scope-enforced,
+  with encrypted credentials and unchanged-config detection.
+- Demo lab: seven firewall devices (five API simulators, real iptables and nftables rulesets)
+  on a management network; `lab/seed.py --live`.
+
+### Fixed
+- Refresh-token reuse now revokes all of the user's sessions.
+- Posture score no longer collapses to zero when one finding source dominates.
+
 ## [0.1.0] - 2026-12-13
 
 First public release of the Community Edition.

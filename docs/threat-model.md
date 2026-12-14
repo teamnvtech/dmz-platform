@@ -32,11 +32,13 @@ networks; workers ↔ intelligence feeds and optional webhook/LLM endpoints; upl
 | **Denial of service:** runaway scans | Rate limit per scope, max hosts, hard timeouts, cancellation, dedicated scanner queue |
 | **Elevation of privilege:** analyst starts scans of arbitrary targets | Scans need the `scan` permission and an approved, unexpired scope; targets, resolved hostnames and results are checked against it; public IPs need explicit opt-in |
 | **Elevation of privilege:** command injection via targets or options | Targets validated as IPs/CIDRs/hostnames with strict characters; argv lists without a shell; `--` before targets; scanner options limited to named profiles |
+| **Information disclosure / SSRF:** live collection used to reach arbitrary hosts or leak device credentials | Only `admin` can set a connection; the host (and every address it resolves to) must be inside an approved scope at collection time; redirects are not followed; proxies from the environment are ignored; responses are size-limited; the secret is encrypted, never returned and never logged; collectors only issue read requests |
 | **Misuse:** scanning third parties | Scope approval with authorization reference and expiry; non-destructive defaults; documentation and UI warnings |
 
 ## Residual risks and assumptions
 
 - A compromised `org_admin` can approve any scope in their organization.
+- Live collection stores device credentials. Use dedicated read-only accounts; a database plus encryption-key compromise exposes them.
 - The database and Redis are trusted and reachable only on the internal Compose network.
 - The host running containers is trusted; the encryption key sits in its environment.
 - Nmap and Nuclei themselves are trusted third-party code.

@@ -28,6 +28,7 @@ from app.models.entities import (
 )
 from app.services.analysis import run_environment_analysis
 from app.services.findings import CLOSED
+from app.services.firewall_collection import collect_device
 from app.services.ingest import ingest
 from app.services.intel.feeds import IntelClient
 from app.services.notify import notify
@@ -128,6 +129,58 @@ def validate_connectivity(assessment_id: str) -> dict:
         a.status, a.completed_at = AssessmentStatus.COMPLETED, datetime.now(UTC)
         db.commit()
     return {"checks": len(results)}
+
+
+@celery.task(name="app.workers.tasks.collect_firewall")
+def collect_firewall(device_id: str, user_id: str | None = None) -> dict:
+    """Pull a firewall's live configuration over its management API. Runs on
+    the scanner queue because it is the component placed on management networks."""
+    from app.core.errors import DomainError
+    from app.models.entities import FirewallDevice
+
+    with SessionLocal() as db:
+        d = db.get(FirewallDevice, uuid.UUID(device_id))
+        if d is None:
+            return {"error": "device not found"}
+        env = db.get(Environment, d.environment_id)
+        try:
+            result = collect_device(db, d, uuid.UUID(user_id) if user_id else None)
+        except DomainError as exc:
+            audit(
+                db,
+                action="firewall.collect_failed",
+                resource_type="firewall_device",
+                resource_id=d.id,
+                org_id=env.organization_id,
+                user_id=uuid.UUID(user_id) if user_id else None,
+                meta={"error": str(exc)[:500]},
+            )
+            db.commit()
+            return {"error": str(exc)}
+        audit(
+            db,
+            action="firewall.collect",
+            resource_type="firewall_device",
+            resource_id=d.id,
+            org_id=env.organization_id,
+            user_id=uuid.UUID(user_id) if user_id else None,
+            meta={"version": result["version"], "rules": result.get("rules"), "unchanged": result.get("unchanged", False)},
+        )
+        db.commit()
+    run_analysis.delay(str(d.environment_id))
+    return result
+
+
+@celery.task(name="app.workers.tasks.collect_all_firewalls")
+def collect_all_firewalls() -> dict:
+    """Scheduled pull for every firewall that has a stored connection."""
+    from app.models.entities import FirewallDevice
+
+    with SessionLocal() as db:
+        ids = [str(d.id) for d in db.scalars(select(FirewallDevice)) if (d.connection or {}).get("url")]
+    for i in ids:
+        collect_firewall.delay(i)
+    return {"queued": len(ids)}
 
 
 @celery.task(name="app.workers.tasks.version_match")
