@@ -42,7 +42,7 @@ export function Input(p: InputHTMLAttributes<HTMLInputElement>) {
 
 export function Select({ children, ...p }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <select {...p} className={cn("rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm dark:border-navy-600 dark:bg-navy-800", p.className)}>
+    <select {...p} className={cn("min-w-0 max-w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm dark:border-navy-600 dark:bg-navy-800", p.className)}>
       {children}
     </select>
   );
@@ -50,7 +50,7 @@ export function Select({ children, ...p }: SelectHTMLAttributes<HTMLSelectElemen
 
 export function Label({ children, text }: { children: ReactNode; text: string }) {
   return (
-    <label className="flex flex-col gap-1 text-xs font-medium text-slate-500 dark:text-slate-400">
+    <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-slate-500 dark:text-slate-400">
       {text}
       {children}
     </label>
