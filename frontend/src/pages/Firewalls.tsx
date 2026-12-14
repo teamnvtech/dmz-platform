@@ -19,7 +19,7 @@ export default function Firewalls() {
     <>
       <PageHeader title="Firewall assessment" subtitle="Vendor-neutral, read-only analysis of imported configurations. Nothing is ever pushed to a firewall." />
       <div className="grid gap-4 xl:grid-cols-4">
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <Card title="Firewalls">
             <ul className="space-y-1">
               {fws.data?.map((f) => (
@@ -30,15 +30,15 @@ export default function Firewalls() {
             </ul>
           </Card>
           <Card title="Register firewall">
-            <div className="grid gap-2">
+            <div className="grid grid-cols-1 gap-2">
               <Label text="Hostname"><Input value={form.hostname} onChange={(e) => setForm({ ...form, hostname: e.target.value })} /></Label>
-              <Label text="Vendor"><Select value={form.vendor} onChange={(e) => setForm({ ...form, vendor: e.target.value })}>{vendors.data?.map((v) => <option key={v.vendor} value={v.vendor}>{v.name}</option>)}</Select></Label>
+              <Label text="Vendor"><Select className="w-full" value={form.vendor} onChange={(e) => setForm({ ...form, vendor: e.target.value })}>{vendors.data?.map((v) => <option key={v.vendor} value={v.vendor}>{v.name}</option>)}</Select></Label>
               <ErrorText error={create.error} />
               <Button onClick={() => create.mutate()} disabled={!form.hostname}>Register</Button>
             </div>
           </Card>
         </div>
-        <div className="xl:col-span-3">{fwId ? <FirewallDetail id={fwId} /> : <Card><p className="text-sm text-slate-500">Register a firewall and upload its configuration export.</p></Card>}</div>
+        <div className="min-w-0 xl:col-span-3">{fwId ? <FirewallDetail id={fwId} /> : <Card><p className="text-sm text-slate-500">Register a firewall and upload its configuration export.</p></Card>}</div>
       </div>
     </>
   );
