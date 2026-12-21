@@ -16,14 +16,14 @@ services:
     restart: unless-stopped
 
   lab-mail:
-    image: python:3.13-alpine
+    image: python:3.15-alpine
     command: ["python", "-m", "http.server", "8443"]
     networks:
       lab_ext_dmz: { ipv4_address: 172.20.10.20 }
     restart: unless-stopped
 
   lab-app:
-    image: python:3.13-alpine
+    image: python:3.15-alpine
     command: ["python", "-m", "http.server", "8080"]
     networks:
       lab_app_dmz: { ipv4_address: 172.20.20.10 }
