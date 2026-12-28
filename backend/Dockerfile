@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Backend image for the API, background workers and beat scheduler.
 # Build with --build-arg WITH_SCANNERS=true for the scanner worker (adds Nmap).
-FROM python:3.13-slim AS build
+FROM python:3.15-slim AS build
 WORKDIR /src
 COPY pyproject.toml ./
 COPY app ./app
@@ -11,7 +11,7 @@ RUN --mount=type=secret,id=ca,required=false \
     if [ -f /run/secrets/ca ]; then export PIP_CERT=/run/secrets/ca; fi; \
     pip install --no-cache-dir --prefix=/install .
 
-FROM python:3.13-slim
+FROM python:3.15-slim
 ARG WITH_SCANNERS=false
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 # Debian security updates are applied at build time (the slim base image can lag
